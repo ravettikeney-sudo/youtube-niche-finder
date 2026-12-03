@@ -1453,3 +1453,34 @@ nav.tabs button.nav-mol[aria-current="page"]{outline:3px solid rgba(255,255,255,
 .ui-languages a:hover{background:rgba(255,255,255,.12)}
 .ui-languages a[aria-current]{background:#F6F8FF;color:#1A2544}
 .ui-languages a:focus-visible{outline:2px solid #A9B9FF;outline-offset:2px}
+
+/* YouTube Studio import, inside the Video view. */
+#vdSeg{flex-wrap:wrap}
+#vdSeg .studio-mode[aria-pressed=false]{color:var(--primary)}
+.studio-open #vdProgress,.studio-open #vdErr,.studio-open #tdResult,.studio-open #scResult{display:none!important}
+.studio-area{margin-top:20px}
+.studio-area [hidden]{display:none!important}
+.studio-area h2{font-size:clamp(17px,2.3vw,25px);line-height:1.25;margin:0 0 14px}
+.studio-area p{margin:8px 0}
+.studio-area p:empty{display:none}
+.studio-area .panel{margin:0 0 14px}
+.studio-filebar{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.studio-area .studio-file{display:block;width:100%;max-width:470px;min-width:0;padding:7px}
+.studio-file::file-selector-button{color:var(--ink);background:var(--sunk);border:0;border-radius:8px;margin-right:8px;padding:6px 10px;cursor:pointer}
+.studio-help{margin-top:14px;color:var(--muted)}
+.studio-help summary,.studio-list summary{cursor:pointer;font-weight:600}
+.studio-help p{max-width:65ch}
+.studio-selected #studioVideo{max-width:650px;margin-bottom:18px}
+.studio-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin:14px 0 8px}
+.studio-metric{display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--sunk)}
+.studio-metric strong{font-size:27px;line-height:1.2}
+.studio-metric .studio-low{color:var(--lo)}
+.studio-selected label[for=studioCurveFile]{margin-top:20px}
+.studio-table{margin-top:14px;overflow:auto;max-height:440px}
+.studio-table table{width:100%;border-collapse:collapse}
+.studio-table :is(th,td){padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+.studio-table td{white-space:nowrap}
+.studio-table th{min-width:100px}
+.studio-table th[scope=row]{min-width:180px;font-weight:500}
+.studio-table .link-btn{text-align:left;overflow-wrap:anywhere}
+.studio-canvas{height:230px;position:relative;margin-top:8px}

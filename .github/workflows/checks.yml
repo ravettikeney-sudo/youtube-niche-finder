@@ -22,4 +22,5 @@ jobs:
       - run: python -m compileall -q .
       - run: python -m unittest discover -s tests -v
       - run: node --check static/app.js
-      - run: node --test tests/test_report_jobs.cjs
+      - run: node --check static/studio.js
+      - run: node --test tests/*.cjs
