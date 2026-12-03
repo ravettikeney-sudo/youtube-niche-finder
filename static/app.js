@@ -14,10 +14,11 @@ function progressText(message, percent) {
 }
 
 $$('[data-ui-lang]').forEach(link => link.addEventListener('click', () => {
-  const id = S.job || S.pendingJob || new URLSearchParams(location.search).get('job');
+  const studio = S.screen === 'video' && S.vmode === 'studio';
+  const id = studio ? null : S.job || S.pendingJob || new URLSearchParams(location.search).get('job');
   const target = new URL(link.getAttribute('href'), location.origin);
   target.search = /^[0-9a-f]{12}$/.test(id || '') ? '?job=' + id : '';
-  link.href = target.pathname + target.search;
+  link.href = target.pathname + target.search + (studio ? '#studio' : '');
 }));
 const KEY_SLOT = ADMIN_PAGE ? 'nf_admin_key' : 'nf_key';
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -289,11 +290,13 @@ const reportControls = {
 };
 
 function reportAddress(view) {
-  S.job = reportRuns.get(view)?.id || null;
+  const studio = view === 'video' && S.vmode === 'studio';
+  S.job = studio ? null : reportRuns.get(view)?.id || null;
   const url = new URL(location.href);
   if (S.job) url.searchParams.set('job', S.job);
-  else if (!S.pendingJob && url.searchParams.has('job')) url.searchParams.delete('job');
-  else return;
+  else if (!S.pendingJob) url.searchParams.delete('job');
+  if (studio) url.hash = 'studio';
+  else if (url.hash === '#studio') url.hash = '';
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
@@ -305,6 +308,7 @@ function finishReport(view, error = '') {
 }
 
 function displayReport(view) {
+  if (view === 'video' && S.vmode === 'studio') return;
   const run = reportRuns.get(view);
   if (!run?.result) return;
   const result = run.result;
@@ -1729,14 +1733,18 @@ S.startHash = location.hash;
   if (ADMIN_PAGE) { document.body.classList.add('admin-page'); $('#loginTitle').textContent = 'Вход администратора'; $('#loginText').textContent = 'Только для владельца сервиса. Введите бессрочный ключ администратора — он запомнится в этом браузере.'; $('#keyInput').placeholder = 'NF-ADMIN-XXXX-XXXX-XXXX-XXXX'; document.title = 'Админ — Niche Finder' }
   const key = urlKey || store.get(KEY_SLOT);
   if (location.hash === '#pricing' && !ADMIN_PAGE) history.replaceState(null, '', location.pathname + location.search);
-  const goPricing = () => { if (location.hash === '' && /pricing/.test(S.startHash || '')) show('pricing') };
-  if (!key) { if (ADMIN_PAGE) return logout(); enterGuest(); goPricing(); if (job) openReport(job); return }
+  const openLanding = () => {
+    if (!ADMIN_PAGE && S.startHash === '#studio') { setVMode('studio'); show('video'); return }
+    if (location.hash === '' && /pricing/.test(S.startHash || '')) show('pricing');
+    if (job) openReport(job);
+  };
+  if (!key) { if (ADMIN_PAGE) return logout(); enterGuest(); openLanding(); return }
   try { await login(key, !urlKey) } catch (x) {
     if (x.message !== 'auth') { if (ADMIN_PAGE) logout(x.message); else { store.set(KEY_SLOT, null); S.key = null; enterGuest(urlKey ? 'Ключ из ссылки не подошёл или его срок истёк.' : 'Срок ключа истёк. Продлите доступ или введите новый ключ.') } }
+    if (!ADMIN_PAGE && S.startHash === '#studio') openLanding();
     return
   }
-  goPricing();
-  if (job) openReport(job)
+  openLanding();
 })();
 
 loadPromo(); setInterval(loadPromo, 5 * 60 * 1000);
@@ -1873,6 +1881,16 @@ function setVMode(m) {
   S.vmode = m;
   $$('[data-vmode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.vmode === m));
   $('#tdForm').classList.toggle('hidden', m !== 'teardown'); $('#scForm').classList.toggle('hidden', m !== 'script');
+  const studio = m === 'studio';
+  $('#v-video').classList.toggle('studio-open', studio);
+  $('#studioPanel').classList.toggle('hidden', !studio);
+  if (S.screen === 'video') reportAddress('video');
+  if (studio) {
+    $('#vdH1').textContent = ui('Статистика YouTube Studio', 'YouTube Studio analytics');
+    $('#vdLead').textContent = ui('Сравните ролики своего канала и проверьте, где стоит искать причину слабых просмотров.',
+      'Compare videos on your channel and see where to investigate weaker performance.');
+    return;
+  }
   const teardown = m === 'teardown';
   $('#vdH1').innerHTML = teardown
     ? ui('Почему ролик <span class="grad">выстрелил</span> — или нет', 'Why a video <span class="grad">took off</span> or fell short')
@@ -1883,7 +1901,7 @@ function setVMode(m) {
     : ui('Сервис прочитает субтитры хитов ниши и посчитает, как они построены: сколько длится вступление, когда звучит обещание, сколько частей и какой длины, где просят подписаться. На выходе — план вашего ролика с таймингом.',
       'Niche Finder uses captions from breakout videos to measure the intro, the opening promise, the sections and their lengths, and the call to subscribe. You get an outline with suggested timings.');
 }
-$$('[data-vmode]').forEach(b => b.onclick = () => setVMode(b.dataset.vmode));
+$$('[data-vmode]').forEach(b => b.onclick = () => { setVMode(b.dataset.vmode); displayReport('video'); });
 async function loadScriptSources() {
   if (!S.key) return;
   try {

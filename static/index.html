@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/app.css?v=64">
+<link rel="stylesheet" href="/static/app.css?v=65">
 </head>
 <body>
 
@@ -430,6 +430,7 @@
     <div class="seg mode" id="vdSeg" role="tablist" aria-label="Что сделать">
       <button type="button" data-vmode="teardown" aria-pressed="true">Разбор ролика</button>
       <button type="button" data-vmode="script" aria-pressed="false">Каркас сценария</button>
+      <button type="button" class="studio-mode" data-vmode="studio" aria-pressed="false">Статистика Studio</button>
     </div>
     <form class="search vd-form" id="tdForm" autocomplete="off">
       <input class="field" id="tdUrl" placeholder="youtube.com/watch?v=… — ссылка на ролик" required>
@@ -456,6 +457,48 @@
   </div>
   <div id="tdResult" class="hidden"></div>
   <div id="scResult" class="hidden"></div>
+  <section id="studioPanel" class="studio-area hidden" aria-labelledby="studioHeading">
+    <div class="panel studio-import">
+      <h2 id="studioHeading">Открыть выгрузку YouTube Studio</h2>
+      <label class="lbl" for="studioVideoFile">Таблица по роликам</label>
+      <div class="studio-filebar">
+        <input class="field studio-file" id="studioVideoFile" type="file" accept=".csv,.tsv,.zip,text/csv,application/zip" aria-describedby="studioPrivacy">
+        <button class="btn quiet sm" id="studioClear" type="button" hidden>Очистить данные</button>
+      </div>
+      <p class="hint" id="studioPrivacy">Файлы обрабатываются в браузере. Поддерживаются CSV, TSV и ZIP с выгрузкой Studio.</p>
+      <details class="studio-help">
+        <summary>Как подготовить выгрузку</summary>
+        <p>В YouTube Studio откройте расширенный режим статистики, выберите разбивку «Контент» и один формат видео. Добавьте длительность, показы, CTR значков, просмотры и средний процент просмотра. Затем экспортируйте текущий отчёт.</p>
+        <a href="https://support.google.com/youtube/answer/9717005" target="_blank" rel="noopener noreferrer">Справка YouTube Studio</a>
+      </details>
+      <p id="studioStatus" role="status" aria-live="polite"></p>
+    </div>
+    <div id="studioResult" hidden>
+      <div class="panel studio-selected">
+        <label class="lbl" for="studioVideo">Выберите ролик</label>
+        <select class="field" id="studioVideo"></select>
+        <h2 id="studioDiagnosis" aria-live="polite"></h2>
+        <p id="studioExplanation"></p>
+        <div class="studio-metrics" id="studioMetrics"></div>
+        <p class="hint" id="studioCoverage"></p>
+        <label class="lbl" for="studioCurveFile">График удержания выбранного ролика</label>
+        <p class="hint" id="studioCurveHelp">Если доступна отдельная выгрузка удержания, добавьте её, чтобы увидеть спад по ходу ролика.</p>
+        <input class="field studio-file" id="studioCurveFile" type="file" accept=".csv,.tsv,.zip,text/csv,application/zip" aria-describedby="studioCurveHelp">
+        <p id="studioCurveStatus" role="status" aria-live="polite"></p>
+        <div id="studioChart" hidden>
+          <p id="studioIntro"></p>
+          <div class="studio-canvas"><canvas id="studioCanvas" role="img" aria-label="График удержания зрителей"></canvas></div>
+        </div>
+      </div>
+      <details class="panel studio-list">
+        <summary>Сравнение роликов из файла</summary>
+        <div class="studio-table" tabindex="0" role="region" aria-label="Сравнение роликов из файла">
+          <table><thead><tr><th scope="col">Ролик</th><th scope="col">Показы</th><th scope="col">CTR</th><th scope="col">Просмотры</th><th scope="col">Средний просмотр</th></tr></thead>
+            <tbody id="studioRows"></tbody></table>
+        </div>
+      </details>
+    </div>
+  </section>
 </section>
 
 <!-- ---------- ПРЕВЬЮ ---------- -->
@@ -824,7 +867,8 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/app.js?v=60"></script>
+<script src="/static/app.js?v=61"></script>
+<script src="/static/studio.js?v=1"></script>
 <script src="/static/scene.js?v=3" defer></script>
 </body>
 </html>

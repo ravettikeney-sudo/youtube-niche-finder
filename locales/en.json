@@ -490,5 +490,21 @@
   "Купить доступ": "Get access",
   "Все тарифы": "All plans",
   "Язык интерфейса": "Interface language",
-  "Наверх": "Back to top"
+  "Наверх": "Back to top",
+  "Статистика Studio": "Studio analytics",
+  "Открыть выгрузку YouTube Studio": "Import a YouTube Studio report",
+  "Таблица по роликам": "Per-video table",
+  "Файлы обрабатываются в браузере. Поддерживаются CSV, TSV и ZIP с выгрузкой Studio.": "Files are processed in your browser. CSV, TSV, and ZIP exports from Studio are supported.",
+  "Как подготовить выгрузку": "How to export your data",
+  "В YouTube Studio откройте расширенный режим статистики, выберите разбивку «Контент» и один формат видео. Добавьте длительность, показы, CTR значков, просмотры и средний процент просмотра. Затем экспортируйте текущий отчёт.": "Open Advanced Mode in YouTube Studio, choose the Content breakdown and one video format. Add duration, impressions, impressions click-through rate, views, and average percentage viewed. Then export the current report.",
+  "Справка YouTube Studio": "YouTube Studio help",
+  "Очистить данные": "Clear data",
+  "Выберите ролик": "Select a video",
+  "График удержания выбранного ролика": "Retention chart for the selected video",
+  "Если доступна отдельная выгрузка удержания, добавьте её, чтобы увидеть спад по ходу ролика.": "If you have a separate retention export, add it to see where viewers drop off.",
+  "График удержания зрителей": "Audience retention chart",
+  "Сравнение роликов из файла": "Videos in the imported table",
+  "Показы": "Impressions",
+  "Просмотры": "Views",
+  "Средний просмотр": "Average viewed"
 }

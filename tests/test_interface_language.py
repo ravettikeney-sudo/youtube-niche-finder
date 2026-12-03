@@ -41,6 +41,12 @@ class InterfaceLanguageTests(unittest.TestCase):
         self.assertIn('data-go="thumbs"', english)
         self.assertIn('Find a YouTube niche', english)
 
+    def test_studio_import_is_available_in_both_languages(self):
+        self.assertIn('data-vmode="studio" aria-pressed="false">Studio analytics<', self.homepage("en"))
+        self.assertIn('data-vmode="studio" aria-pressed="false">Статистика Studio<', self.homepage("ru"))
+        self.assertIn('id="studioVideoFile" type="file"', self.homepage("en"))
+        self.assertIn('Import a YouTube Studio report', self.homepage("en"))
+
     def test_english_homepage_is_discoverable(self):
         locs = ElementTree.fromstring(seo.sitemap()).findall(".//{*}loc")
         self.assertIn(f"{seo.SITE}/en/", [node.text for node in locs])
