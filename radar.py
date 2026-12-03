@@ -47,9 +47,7 @@ def init():
         c.execute("UPDATE radars SET running=0")
 
 
-def measured_ratio(video_id, age_h, precise, views, observations):
-    if age_h is None or not 0 <= age_h <= 72:
-        return None
+def _comparison_views(video_id, age_h, precise, observations):
     chosen = {}
     for point in observations:
         if point["vid"] == video_id or point["precise"] != precise:
@@ -57,10 +55,50 @@ def measured_ratio(video_id, age_h, precise, views, observations):
         distance = abs(point["age_h"] - age_h)
         if distance <= AGE_TOLERANCE_H and (point["vid"] not in chosen or distance < chosen[point["vid"]][0]):
             chosen[point["vid"]] = (distance, point["views"])
-    if len(chosen) < MIN_BASELINE:
+    return [views for _, views in chosen.values()]
+
+
+def measured_ratio(video_id, age_h, precise, views, observations):
+    if age_h is None or not 0 <= age_h <= 72:
         return None
-    typical = statistics.median(v for _, v in chosen.values())
+    comparable = _comparison_views(video_id, age_h, precise, observations)
+    if len(comparable) < MIN_BASELINE:
+        return None
+    typical = statistics.median(comparable)
     return round(views / typical, 1) if typical else None
+
+
+def early_observations(owner, channel_ids):
+    """Почасовые замеры доступных пользователю радаров, отдельно по каналам."""
+    if not owner or not channel_ids:
+        return {}
+    marks = ",".join("?" for _ in channel_ids)
+    with access._lock, access._db() as c:
+        rows = c.execute(
+            f"""SELECT o.chan_id, o.vid, o.age_h, o.precise, o.views, o.ts
+                FROM radar_obs AS o JOIN radars AS r ON r.id = o.radar_id
+                WHERE r.code_hash = ? AND r.active = 1 AND o.precise = 1
+                  AND o.ts >= ? AND o.chan_id IN ({marks})""",
+            (owner, time.time() - 40 * 86400, *channel_ids),
+        ).fetchall()
+    by_channel = {}
+    for row in rows:
+        by_channel.setdefault(row["chan_id"], []).append(dict(row))
+    return by_channel
+
+
+def early_comparison(video_id, observations):
+    """Сравнение замера примерно за первые сутки с замерами других роликов того же возраста."""
+    candidates = [p for p in observations if p["vid"] == video_id and p["precise"] and 6 <= p["age_h"] <= 72]
+    for point in sorted(candidates, key=lambda p: (abs(p["age_h"] - 24), -p["ts"])):
+        comparable = _comparison_views(video_id, point["age_h"], 1, observations)
+        if len(comparable) < MIN_BASELINE:
+            continue
+        typical = statistics.median(comparable)
+        if typical:
+            return {"ratio": round(point["views"] / typical, 1), "age_h": round(point["age_h"], 1),
+                    "views": point["views"], "sample_size": len(comparable)}
+    return None
 
 
 # ---------------------------------------------------------------- хранение

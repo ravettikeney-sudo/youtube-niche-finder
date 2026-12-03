@@ -221,10 +221,10 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
             continue
         rpm, rpm_cat = A.estimate_rpm([], s + " " + topic)
         # те же формулы, что в отчёте по каналу, + диапазон оценки на случайных подвыборках
-        S = verify.niche_scores(chans, views, rpm)
+        S = verify.niche_scores(chans, views)
         med_v, young, yr = S["med_views"], S["young"], S["young_rising"]
-        demand, competition, window, monet, overall = S["demand"], S["competition"], S["window"], S["monet"], S["overall"]
-        rng = verify.bootstrap(chans, views, rpm, n=200)
+        demand, competition, window, overall = S["demand"], S["competition"], S["window"], S["overall"]
+        rng = verify.bootstrap(chans, views, n=200)
         width = (rng[1] - rng[0]) if rng else 99
         reliab = "высокая" if len(chans) >= 8 and width <= 16 else "средняя" if len(chans) >= 4 and width <= 28 else "низкая"
         eligible = {e["id"] for e in sample}
@@ -232,9 +232,10 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
         top_v = sorted((e for e in sample if e.get("view_count") is not None), key=lambda e: -e["view_count"])[:3]
         rows.append({
             "name": s, "is_topic": s == topic.lower(),
-            "score": round(overall),
-            "scores": {"demand": round(demand), "competition": round(competition), "entry_window": round(window),
-                       "monetization": round(monet)},
+            "score": round(overall) if overall is not None else None,
+            "scores": {"demand": round(demand), "competition": round(competition) if competition is not None else None,
+                       "entry_window": round(window)},
+            "subs_known": S["subs_known"],
             "median_views": int(med_v), "recent_median_views": int(statistics.median([e.get("view_count") or 0 for e in recent])) if recent else None,
             "channels": len(chans), "young": len(young), "young_rising": len(yr),
             "rpm_range": rpm, "rpm_category": rpm_cat,
@@ -243,14 +244,16 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
                          for c in sorted(yr or young or chans, key=lambda c: -c["rising_score"])[:3]],
             "top_videos": [{"id": e["id"], "title": e.get("title"), "views": e.get("view_count"), "channel": e.get("channel")}
                            for e in top_v],
-            "low_data": len(chans) < 3, "range": rng, "reliability": reliab,
+            "low_data": overall is None, "range": rng, "reliability": reliab,
         })
     if not rows:
         raise RuntimeError("Не удалось собрать данные по теме. Попробуйте другую формулировку.")
-    rows.sort(key=lambda r: (r["low_data"], -r["score"]))
+    rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
     best = rows[0]
     verdict = (f"Лучшая точка входа — «{best['name']}»: оценка {best['score']}, "
                f"растущих новичков {best['young_rising']} из {best['channels']}, обычно {insights.fmt_n(best['median_views'])} просмотров на видео.")
+    if best["score"] is None:
+        verdict = "Подниши найдены. Для рейтинга не хватает данных о подписчиках каналов."
     progress(100, "Готово")
     return {"type": "topic", "topic": topic, "lang": lang, "generated_at": dt.datetime.now().isoformat(timespec="minutes"),
             "subniches": rows, "best_score": best["score"], "verdict": verdict, "exclude_words": excl_words,

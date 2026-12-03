@@ -114,7 +114,7 @@ def thumb_checks(f, img, niche, nf_med, nf_share, avg_cols):
     return checks, max(0, min(100, score))
 
 
-def title_checks(t, thumb_text, niche_titles):
+def title_checks(t, niche_titles):
     checks, score = [], 50
     lens = [len(x) for x in niche_titles if x]
     med = statistics.median(lens) if lens else 55
@@ -142,15 +142,33 @@ def title_checks(t, thumb_text, niche_titles):
     caps = [w for w in words if len(w) >= 4 and w.isupper()]
     if len(caps) > 2:
         add(False, "Заглавные", "Больше двух слов КАПСОМ — выглядит как спам.", 6)
-    tw, th = _words(t), _words(thumb_text)
-    if th:
-        same = len(tw & th) / max(1, len(th))
-        add(same < 0.6, "Не повторяет превью",
-            "Текст на превью дополняет название." if same < 0.6 else "Текст на превью почти дословно повторяет название — зря тратите место. Пусть превью добавляет эмоцию или деталь.", 8)
+    tw = _words(t)
     nw = set().union(*[_words(x) for x in niche_titles]) if niche_titles else set()
     if nw and tw:
         add(len(tw & nw) >= 1, "Слова ниши", "Есть слова, по которым ищут ролики ниши." if tw & nw else "Ни одного слова, общего с хитами ниши, — YouTube может не понять тему.", 6)
     return checks, max(0, min(100, score))
+
+
+def rank_pairs(variants, titles):
+    pairs = []
+    for thumb in variants:
+        words = set(re.findall(r"[^\W_]{2,}|\d", (thumb.get("text") or "").casefold()))
+        for title in titles:
+            title_words = set(re.findall(r"[^\W_]{2,}|\d", title["text"].casefold()))
+            ok = None
+            if not thumb.get("text_known"):
+                detail = "Текст обложки не удалось проверить."
+            elif not words:
+                detail = "На обложке не найден текст для сравнения."
+            else:
+                ok = len(title_words & words) / len(words) < 0.6
+                detail = ("Текст обложки дополняет название." if ok else
+                          "Название повторяет текст обложки. Добавьте другую деталь в один из элементов.")
+            check = {"ok": ok, "label": "Повтор текста обложки", "detail": detail}
+            title_score = max(0, min(100, title["score"] + (8 if ok is True else -8 if ok is False else 0)))
+            pairs.append({"thumb_n": thumb["n"], "title_n": title["n"], "check": check,
+                          "score": round((thumb["score"] + title_score) / 2)})
+    return sorted(pairs, key=lambda pair: -pair["score"])
 
 
 def run(images, titles, src, lang=None, prog=lambda p, m: None):
@@ -181,20 +199,21 @@ def run(images, titles, src, lang=None, prog=lambda p, m: None):
         checks, score = thumb_checks(f, img, hits, nf_med, nf_share, avg_cols)
         f.pop("_words", None)
         variants.append({"n": i + 1, "img": _jpeg(img), "score": score, "checks": checks,
-                         "faces": f["faces"], "face_pct": f["face_pct"], "words": f["words"], "text": f["text"], "palette": f["palette"]})
+                         "faces": f["faces"], "face_pct": f["face_pct"], "words": f["words"], "text": f["text"],
+                         "text_known": f["text_known"], "palette": f["palette"]})
     niche_titles = [v.get("title") or "" for v in hits]
-    thumb_text = max(variants, key=lambda v: v["score"])["text"] if variants else ""
     tvars = []
     for i, t in enumerate([t.strip() for t in titles if t and t.strip()][:3]):
-        checks, score = title_checks(t, thumb_text, niche_titles)
+        checks, score = title_checks(t, niche_titles)
         tvars.append({"n": i + 1, "text": t, "score": score, "checks": checks, "hooks": [HOOK_NAME[h] for h in hooks_of(t) if h != "caps"]})
-    best_v = max(variants, key=lambda v: v["score"])["n"] if variants else None
-    best_t = max(tvars, key=lambda v: v["score"])["n"] if tvars else None
+    pairs = rank_pairs(variants, tvars)
+    best_v = pairs[0]["thumb_n"] if pairs else max(variants, key=lambda v: v["score"])["n"] if variants else None
+    best_t = pairs[0]["title_n"] if pairs else None
     niche = [{"id": v["id"], "title": v.get("title"), "channel": v.get("channel"), "views": v.get("views"), "x": v.get("x")}
              for v in hits if v["id"] in got][:11]
     prog(100, "Готово")
     return {"type": "thumbtest", "generated_at": dt.datetime.now().isoformat(timespec="minutes"),
-            "variants": variants, "titles": tvars, "best_thumb": best_v, "best_title": best_t,
+            "variants": variants, "titles": tvars, "pairs": pairs, "best_thumb": best_v, "best_title": best_t,
             "title": (next((t for t in tvars if t["n"] == best_t), None) or {}).get("text") or "без названия",
             "niche": niche, "niche_stats": {"videos": len(nfs), "face_share": round(nf_share["face"], 2), "text_share": round(nf_share["text"], 2) if known else None,
                                             "words": nf_med["words"], "face_pct": nf_med["face_pct"]}}

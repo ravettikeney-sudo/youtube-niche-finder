@@ -60,8 +60,8 @@ def niche_md(d):
          f"- **Оценка ниши:** {n(ni['overall'])}" + (" из 100" if ni["overall"] is not None else ""),
          f"- **Вывод:** {ni.get('verdict', '')}",
          f"- Проверено каналов: {ni.get('analyzed')}, молодых (до {ni.get('max_age_days')} дн.): {ni.get('young')}, из них растут: {ni.get('young_rising')}",
-         f"- Типичные просмотры видео в поиске ниши: {n(ni.get('median_search_views'))}; типичный канал: {n(ni.get('median_subs'))} подписчиков; доля крупных каналов (500 тыс.+): {ni.get('big_channels_share')}%",
-         f"- Тематика для рекламы: {ni.get('rpm_category')}, доход ~${'–'.join(str(x) for x in ni.get('rpm_range') or [])} за 1000 просмотров",
+         f"- Типичные просмотры видео в поиске ниши: {n(ni.get('median_search_views'))}; типичный канал: {n(ni.get('median_subs'))} подписчиков; доля крупных каналов (500 тыс.+): {str(ni['big_channels_share']) + '%' if ni.get('big_channels_share') is not None else '—'}",
+         f"- Тематика для рекламы: {ni.get('rpm_category')}, примерный доход ~${'–'.join(str(x) for x in ni.get('rpm_range') or [])} за 1000 просмотров",
          f"- Лучшая длина видео: {ni.get('best_duration') or '—'}",
          f"- Ключевые слова поиска: {', '.join(d.get('keywords') or [])}\n",
          table(["Показатель", "Оценка 0–100"], [[SCORE_NAMES.get(k, k), n(v)] for k, v in (ni.get("scores") or {}).items()])]
@@ -134,9 +134,9 @@ def niche_md(d):
         L.append("Смежные темы, оценённые теми же формулами (0–100), для сравнения с этой нишей.\n")
         for r in nb:
             sc = r["scores"]
-            L.append(f"- **{r['name']}** — оценка {r['score']}" + (f" (обычно {r['range'][0]}–{r['range'][1]})" if r.get("range") else "")
+            L.append(f"- **{r['name']}** — оценка {n(r.get('score'))}" + (f" (обычно {r['range'][0]}–{r['range'][1]})" if r.get("range") else "")
                      + (f", {r['delta']:+d} к этой нише" if r.get("delta") is not None else "")
-                     + f"; окно входа {sc['entry_window']}, конкуренция {sc['competition']}, спрос {sc['demand']}; "
+                     + f"; окно входа {sc['entry_window']}, конкуренция {n(sc.get('competition'))}, спрос {sc['demand']}; "
                      + f"растут {r['young_rising']} из {r['channels']} каналов; медиана {r['median_views']} просмотров; надёжность {r['reliability']}")
         L.append("")
     hv = []
@@ -201,12 +201,12 @@ def topic_md(d):
          INTRO.format(date=d.get("generated_at", ""), ask="Выбери из этих подниш лучшую для нового канала, объясни почему и предложи 10 тем первых видео."),
          f"**Вывод:** {d.get('verdict', '')}\n", f"Проверено каналов: {d.get('channels_checked')}\n",
          "## Подниши\n",
-         table(["Подниша", "Оценка", "Спрос", "Конкуренция", "Окно входа", "Монетизация", "Медиана просмотров", "Каналов", "Молодых", "Растущих новичков", "Доход за 1000"],
+         table(["Подниша", "Оценка", "Спрос", "Конкуренция", "Окно входа", "Медиана просмотров", "Каналов", "Молодых", "Растущих новичков", "Доход за 1000"],
                [[s["name"], s["score"], s["scores"].get("demand"), s["scores"].get("competition"), s["scores"].get("entry_window"),
-                 s["scores"].get("monetization"), n(s.get("median_views")), s.get("channels"), s.get("young"), s.get("young_rising"),
+                 n(s.get("median_views")), s.get("channels"), s.get("young"), s.get("young_rising"),
                  "$" + "–".join(str(x) for x in s.get("rpm_range") or [])] for s in d.get("subniches") or []])]
     for s in d.get("subniches") or []:
-        L.append(f"### {s['name']} — {s['score']}\n")
+        L.append(f"### {s['name']} — {n(s.get('score'))}\n")
         if s.get("examples"):
             L.append("Каналы: " + "; ".join(f"{e['title']} ({n(e.get('subs'))} подп., {age(e.get('age_days'))}) {e['url']}" for e in s["examples"]) + "\n")
         if s.get("top_videos"):
@@ -366,6 +366,13 @@ def thumbtest_md(d):
         L += ["## Названия", ""]
         for v in d["titles"]:
             L += [f"### «{v['text']}» — {v['score']} из 100" + (" (лучшее)" if v["n"] == d.get("best_title") else "")] + [f"- {mark(c)} **{c['label']}.** {c['detail']}" for c in v["checks"]] + [""]
+    if d.get("pairs"):
+        L += ["## Пары обложек с названиями", ""]
+        for i, pair in enumerate(d["pairs"]):
+            check = pair["check"]
+            lead = "Лучшая пара: " if i == 0 else ""
+            L.append(f"- {lead}превью {pair['thumb_n']} + название {pair['title_n']} — {pair['score']}/100. {check['detail']}")
+        L.append("")
     L += ["## Хиты ниши, с которыми сравнивали", ""] + [f"- {x.get('title')} — {x.get('channel')}, {n(x.get('views'))} просм. {URL_VIDEO}{x['id']}" for x in d.get("niche") or []]
     return "\n".join(L)
 
@@ -376,8 +383,11 @@ def fresh_md(d):
          f"- Проверено каналов: {d.get('channels_checked')}", ""]
     for i in d.get("ideas") or []:
         v = i["verdict"]
+        measurement = i.get("measurement")
+        basis = (f"замер за {measurement['age_h']} ч: {n(measurement['views'])} просм., сравнение с {measurement['sample_size']} "
+                 "другими роликами того же возраста" if measurement else "оценка по обычным просмотрам канала")
         L += [f"## {v['icon']} {v['label']}: {i['title']}",
-              f"{i.get('channel')} · {n(i.get('views'))} просм. · {i.get('age')} дн. назад · ×{i.get('x')} к обычным роликам канала · {URL_VIDEO}{i['id']}",
+              f"{i.get('channel')} · {n(i.get('views'))} просм. · {i.get('age')} дн. назад · ×{i.get('x')} ({basis}) · {URL_VIDEO}{i['id']}",
               "", v["text"]]
         if i.get("also"):
             L += ["Та же тема выстрелила ещё у: " + ", ".join(f"{a['channel']} (×{a['x']})" for a in i["also"])]
