@@ -36,6 +36,11 @@ test('Studio deep link imports a report and a retention chart inside the Video v
           return;
         }
         observer.disconnect();
+        const picker = document.getElementById('studioVideo');
+        const sample = [...picker.options].find(option => option.textContent === 'Sample');
+        if (!sample) { state.content = 'missing-sample'; return; }
+        picker.value = sample.value;
+        picker.dispatchEvent(new Event('change'));
         if (!document.getElementById('studioDiagnosis').textContent.includes('упаковку и сам ролик')) {
           state.content = 'wrong-diagnosis';
           return;
