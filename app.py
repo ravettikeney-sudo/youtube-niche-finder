@@ -170,7 +170,7 @@ def runner_for(kind, run, owner):
     if kind == "thumbtest":
         return thumbtest_runner(run)
     if kind == "fresh":
-        return fresh_runner(run)
+        return fresh_runner(run, owner)
     if kind == "molecules":
         return molecules_runner(run)
     if kind == "channel":
@@ -215,7 +215,9 @@ def notify_done(jid, kind, owner, res):
             what = f"Разбор превью «{(res.get('channel') or {}).get('title', '')}»"
         else:
             n = res.get("niche") or {}
-            what = f"Ниша «{(res.get('competitor') or {}).get('title', '')}»: оценка {n.get('overall')} — {n.get('verdict', '')}"
+            score = n.get("overall")
+            rating = f"оценка {score} — " if score is not None else ""
+            what = f"Ниша «{(res.get('competitor') or {}).get('title', '')}»: {rating}{n.get('verdict', '')}"
             ideas = len(((res.get("video_ideas") or {}).get("ideas") or [])) + len(((res.get("video_ideas") or {}).get("formats") or []))
             if ideas:
                 what += f"\n💡 Идей роликов: {ideas}"
@@ -438,7 +440,7 @@ class FreshReq(BaseModel):
     source: str = Field(..., min_length=3, max_length=300)   # ссылка на канал или id отчёта по нише
 
 
-def fresh_runner(run):
+def fresh_runner(run, owner):
     import fresh
 
     def fn(prog):
@@ -447,8 +449,8 @@ def fresh_runner(run):
             rep = load_result(src)
             if not rep or "competitor" not in rep or "niche" not in rep:
                 raise ValueError("Это не отчёт по нише. Выберите отчёт «Анализ ниши» из истории или вставьте ссылку на канал.")
-            return fresh.run(rep, prog)
-        return fresh.run(src, prog)
+            return fresh.run(rep, prog, owner=owner)
+        return fresh.run(src, prog, owner=owner)
     return fn
 
 
@@ -457,7 +459,7 @@ def fresh_ideas(r: FreshReq, x_key: Optional[str] = Header(None)):
     a = need(x_key)
     check_limit(a, 1)
     run = {"source": r.source}
-    return {"job_id": start_job(a["hash"], "fresh", 1, "Идеи сейчас", fresh_runner(run), dict(run), run=run)}
+    return {"job_id": start_job(a["hash"], "fresh", 1, "Идеи сейчас", fresh_runner(run, a["hash"]), dict(run), run=run)}
 
 
 def thumbtest_runner(run):
@@ -628,7 +630,8 @@ def watch_point(res):
     """Ключевые цифры ниши для графика динамики."""
     n = res.get("niche") or {}
     sc = n.get("scores") or {}
-    return {"demand": sc.get("demand"), "window": sc.get("entry_window"), "competition": sc.get("competition"),
+    return {"score_version": n.get("score_version", 1), "demand": sc.get("demand"),
+            "window": sc.get("entry_window"), "competition": sc.get("competition"),
             "views": n.get("median_search_views"), "yr": n.get("young_rising"), "rel": n.get("relevant"),
             "range": (res.get("verification") or {}).get("range")}
 

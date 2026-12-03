@@ -7,16 +7,56 @@ from unittest.mock import Mock, patch
 import analyzer
 import brief
 import export
+import fresh
 import ideas
 import molecules
 import radar
 import reportview
 import saturation
+import thumbtest
 import verify
 import watchdiff
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_score_withholds_competition_and_overall_when_subscribers_are_missing(self):
+        sample = [{"subs": 700_000}, {"subs": 0}, {"subs": None}, {"subs": None}, {"subs": None}]
+        views = [5_000] * 5
+        missing = verify.niche_scores(sample, views)
+        self.assertEqual(missing["subs_known"], 2)
+        self.assertIsNone(missing["competition"])
+        self.assertIsNone(missing["overall"])
+        self.assertIsNone(verify.bootstrap(sample, views))
+
+        sample[2]["subs"] = 0
+        complete = verify.niche_scores(sample, views)
+        self.assertEqual(complete["subs_known"], 3)
+        self.assertEqual(complete["med_subs"], 0)
+        self.assertIsNotNone(complete["competition"])
+        self.assertIsNotNone(complete["overall"])
+        self.assertNotIn("monet", complete)
+        self.assertIsNotNone(verify.bootstrap(sample, views))
+
+    def test_changed_score_formula_is_not_reported_as_growth(self):
+        old = {"niche": {"overall": 53, "scores": {"demand": 25}}}
+        new = {"niche": {"overall": 64, "score_version": 2, "scores": {"demand": 28}}}
+        comparison = watchdiff.diff(old, new)
+        self.assertIsNone(comparison["overall_delta"])
+        self.assertEqual(comparison["scores_delta"]["demand"], 3)
+
+    def test_thumbnail_pairs_check_each_title_and_keep_unknown_ocr_neutral(self):
+        thumbs = [{"n": 1, "score": 80, "text": "21 DAYS", "text_known": True},
+                  {"n": 2, "score": 75, "text": "Unknown", "text_known": False}]
+        titles = [{"n": 1, "score": 80, "text": "21 days underwater"},
+                  {"n": 2, "score": 79, "text": "The Water Ran Out"}]
+        pairs = thumbtest.rank_pairs(thumbs, titles)
+        self.assertEqual(len(pairs), 4)
+        self.assertEqual((pairs[0]["thumb_n"], pairs[0]["title_n"]), (1, 2))
+        checks = {(p["thumb_n"], p["title_n"]): p["check"]["ok"] for p in pairs}
+        self.assertIs(checks[(1, 1)], False)
+        self.assertIs(checks[(1, 2)], True)
+        self.assertIsNone(checks[(2, 1)])
+
     def test_search_deduplicates_and_keeps_measured_zero(self):
         seen = verify.unique_videos([{"id": "a", "view_count": None}, {"id": "b", "view_count": 0},
                                     {"id": "a", "view_count": 10000}, {"id": "a", "view_count": 10000}])
@@ -79,6 +119,24 @@ class EvidenceTests(unittest.TestCase):
 
 
 class FreshnessTests(unittest.TestCase):
+    def test_fresh_ideas_use_measured_same_age_baseline_instead_of_guess(self):
+        channel = {"id": "c", "title": "Channel", "url": "https://example.com"}
+        clips = [{"id": "fast", "title": "Fast", "views": 5200, "age": 2, "format": "long"},
+                 {"id": "slow", "title": "Slow", "views": 5300, "age": 2, "format": "long"}]
+        clips += [{"id": f"old{i}", "title": "Older", "views": 1500, "age": 20, "format": "long"} for i in range(4)]
+        points = [{"vid": f"old{i}", "age_h": 25, "ts": 60, "precise": 1, "views": 1000} for i in range(4)]
+        points += [{"vid": "fast", "age_h": 24, "ts": 100, "precise": 1, "views": 3500},
+                   {"vid": "slow", "age_h": 24, "ts": 100, "precise": 1, "views": 500}]
+        fast, = fresh.outliers(channel, clips, points)
+        self.assertEqual(fast["id"], "fast")
+        self.assertEqual(fast["x"], 3.5)
+        self.assertEqual(fast["measurement"]["age_h"], 24)
+        self.assertEqual(fast["measurement"]["sample_size"], 5)
+        self.assertEqual(fast["views"], 5200)
+        estimates = fresh.outliers(channel, clips, points[:1])
+        self.assertEqual(len(estimates), 2)
+        self.assertTrue(all(row["measurement"] is None for row in estimates))
+
     def test_todays_upload_is_fresh_and_empty_search_is_unknown(self):
         today = dt.date(2026, 11, 25)
         upload = {"id": "x", "title": "Masdar City", "upload_date": "20261125", "view_count": 1000}

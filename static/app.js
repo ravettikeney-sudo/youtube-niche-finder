@@ -1,7 +1,7 @@
 /* Niche Finder — интерфейс */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const S = { key: null, me: null, data: null, job: null, filter: 'young', view: 'cards', sort: 'rising_score', dir: -1,
+const S = { key: null, me: null, data: null, job: null, screen: 'analyze', filter: 'young', view: 'cards', sort: 'rising_score', dir: -1,
             codes: [], codeFilter: 'all', codeLimit: 40, days: 1, publicUrl: null, chart: null };
 const ADMIN_PAGE = location.pathname.replace(/\/+$/, '') === '/admin';
 const UI_LANG = document.documentElement.lang === 'en' ? 'en' : 'ru';
@@ -72,6 +72,9 @@ async function login(key, quiet) {
 }
 function logout(msg) {
   store.set(KEY_SLOT, null); S.key = null; S.me = null;
+  reportRuns.clear(); reportAddress(S.screen);
+  Object.keys(reportControls).forEach(view => finishReport(view));
+  $$('#result, #topicResult, #thResult, #ttResult, #tdResult, #scResult, #frResult, #molResult').forEach(el => el.classList.add('hidden'));
   if (!ADMIN_PAGE) return enterGuest(msg);
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   $('#loginErr').textContent = msg || ''; $('#keyInput').value = ''; $('#keyInput').focus()
@@ -275,8 +278,102 @@ function updateLimit(me) {
 }
 async function refreshMe() { try { updateLimit(await api('/api/me')) } catch {} }
 
+/* ---------- отчёты по разделам */
+const reportRuns = new Map();
+const reportControls = {
+  analyze: ['#progress', '#runErr', setProgress, '#goBtn'],
+  thumbs: ['#thProgress', '#thErr', thProgress, '#thGo'],
+  video: ['#vdProgress', '#vdErr', vdProgress],
+  fresh: ['#frProgress', '#frErr', frProgress],
+  mol: ['#molProgress', '#molErr', molProgress],
+};
+
+function reportAddress(view) {
+  S.job = reportRuns.get(view)?.id || null;
+  const url = new URL(location.href);
+  if (S.job) url.searchParams.set('job', S.job);
+  else if (!S.pendingJob && url.searchParams.has('job')) url.searchParams.delete('job');
+  else return;
+  if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+function finishReport(view, error = '') {
+  const [progress, message, , button] = reportControls[view];
+  $(progress).classList.add('hidden');
+  $(message).textContent = error;
+  if (button) $(button).disabled = false;
+}
+
+function displayReport(view) {
+  const run = reportRuns.get(view);
+  if (!run?.result) return;
+  const result = run.result;
+  delete run.result;
+  const screens = { thumbs: 'thumbs', thumbtest: 'thumbs', teardown: 'video', script: 'video', fresh: 'fresh', molecules: 'mol' };
+  const target = screens[result.type] || 'analyze';
+  if (view !== target) {
+    reportRuns.delete(view);
+    reportRuns.set(target, run);
+    finishReport(target);
+    show(target);
+  }
+  if (result.type === 'thumbtest') renderThumbTest(result);
+  else if (result.type === 'thumbs') { setThMode('channel'); renderThumbs(result) }
+  else if (result.type === 'teardown' || result.type === 'script') renderVideo(result);
+  else if (result.type === 'fresh') renderFresh(result);
+  else if (result.type === 'molecules') renderMol(result);
+  else if (result.type === 'topic') renderTopic(result);
+  else render(result);
+}
+
+async function trackReport(view, idRequest) {
+  const run = { id: null };
+  reportRuns.set(view, run);
+  if (view === 'analyze') S._nbFor = null;
+  if (S.screen === view) reportAddress(view);
+  const isCurrent = () => reportRuns.get(view) === run;
+  const progress = reportControls[view][2];
+  async function poll() {
+    if (!isCurrent()) return;
+    try {
+      const job = await api('/api/job/' + run.id);
+      if (!isCurrent()) return;
+      if (job.status === 'done') {
+        finishReport(view);
+        run.result = job.result;
+        doneNotice();
+        if (S.screen === view) displayReport(view);
+      } else if (job.status === 'error') {
+        finishReport(view, job.error || ui('Не получилось завершить анализ.', 'The analysis could not be completed.'));
+        refreshMe();
+      } else {
+        progress(job.progress, job.message);
+        setTimeout(poll, 1500);
+      }
+    } catch (error) {
+      if (isCurrent()) finishReport(view, error.message === 'auth' ? '' : error.message);
+    }
+  }
+  try {
+    run.id = await idRequest;
+    if (!isCurrent()) return;
+    if (S.screen === view) reportAddress(view);
+    refreshMe();
+    await poll();
+  } catch (error) {
+    if (isCurrent()) finishReport(view, error.message === 'auth' ? '' : error.message);
+  }
+}
+
+function submitReport(view, path, body) {
+  const request = api(path, { method: 'POST', body: JSON.stringify(body) });
+  return trackReport(view, request.then(response => response.job_id));
+}
+
 /* ---------- разделы */
 function show(v) {
+  S.screen = v;
+  reportAddress(v);
   $$('.view').forEach(x => x.classList.toggle('hidden', x.id !== 'v-' + v));
   $$('nav.tabs button').forEach(b => b.dataset.go === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (v === 'pricing') renderPricing();
@@ -286,7 +383,8 @@ function show(v) {
   if (v === 'video' || v === 'fresh') loadScriptSources();
   if (v === 'thumbs') loadScriptSources();
   if (v === 'mol') { loadScriptSources(); try { if (!$('#molChannel').value) $('#molChannel').value = localStorage.getItem('nf_mychan') || '' } catch {} }
-  window.scrollTo({ top: 0 })
+  window.scrollTo({ top: 0 });
+  displayReport(v);
 }
 $$('[data-go]').forEach(b => b.onclick = e => { e.preventDefault(); show(b.dataset.go) });
 
@@ -325,16 +423,14 @@ $('#searchForm').onsubmit = async e => {
       toast('Похоже, это тема, а не канал — ищу ниши по теме «' + raw + '»');
     }
     if (S.mode === 'topic') {
-      const r = await api('/api/topic', { method: 'POST', body: JSON.stringify({ topic: $('#topicInput').value.trim(),
-        lang: $('#lang').value, region: $('#region').value, same_lang: $('#sameLang').checked, exclude: $('#excl').value.trim() || null, max_age_days: +$('#age').value || 730 }) });
-      S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); poll(); return
+      return submitReport('analyze', '/api/topic', { topic: $('#topicInput').value.trim(),
+        lang: $('#lang').value, region: $('#region').value, same_lang: $('#sameLang').checked, exclude: $('#excl').value.trim() || null, max_age_days: +$('#age').value || 730 });
     }
-    const r = await api('/api/analyze', { method: 'POST', body: JSON.stringify({
+    return submitReport('analyze', '/api/analyze', {
       url: $('#url').value.trim(), keywords: $('#kw').value.trim() || null,
       max_channels: +$('#mc').value || 30, per_query: +$('#pq').value || 25, max_age_days: +$('#age').value || 730,
-      exclude: $('#excl').value.trim() || null, lang: $('#lang').value, region: $('#region').value, same_lang: $('#sameLang').checked, strict: $('#strict').checked }) });
-    S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); poll()
-  } catch (x) { if (x.message !== 'auth') fail(x.message) }
+      exclude: $('#excl').value.trim() || null, lang: $('#lang').value, region: $('#region').value, same_lang: $('#sameLang').checked, strict: $('#strict').checked });
+  } catch (x) { finishReport('analyze', x.message === 'auth' ? '' : x.message) }
 };
 function setProgress(p, msg) {
   $('#progress').classList.remove('hidden');
@@ -342,17 +438,18 @@ function setProgress(p, msg) {
   $$('#steps li').forEach((li, i) => li.className = i < stage ? 'done' : i === stage ? 'now' : '');
   $('#pMsg').textContent = progressText(msg, p); $('#pPct').textContent = Math.round(p) + '%'
 }
-function fail(m) { $('#runErr').textContent = m; $('#goBtn').disabled = false; $('#progress').classList.add('hidden') }
-async function poll() {
-  try {
-    const j = await api('/api/job/' + S.job);
-    if (j.status === 'done') { doneNotice(); $('#goBtn').disabled = false; $('#progress').classList.add('hidden'); j.result?.type === 'topic' ? renderTopic(j.result) : j.result?.type === 'thumbs' ? (show('thumbs'), renderThumbs(j.result)) : j.result?.type === 'molecules' ? (show('mol'), renderMol(j.result)) : ['teardown', 'script'].includes(j.result?.type) ? (show('video'), renderVideo(j.result)) : j.result?.type === 'fresh' ? (show('fresh'), renderFresh(j.result)) : j.result?.type === 'thumbtest' ? (show('thumbs'), setThMode('test'), renderThumbTest(j.result)) : render(j.result) }
-    else if (j.status === 'error') fail(j.error);
-    else { setProgress(j.progress, j.message); setTimeout(poll, 1500) }
-  } catch (x) { if (x.message !== 'auth') fail(x.message) }
-}
 function openReport(id) {
-  if (!S.key && !ADMIN_PAGE) { S.pendingJob = id; return openGate(ui("Отчёт откроется после входа по ключу.", "Sign in with an access key to open this report."), ui("Войдите, чтобы открыть отчёт", "Sign in to view the report")) } S.job = id; history.replaceState(null, '', '?job=' + id); show('analyze'); $('#result').classList.add('hidden'); $('#topicResult').classList.add('hidden'); setProgress(0, 'Открываю отчёт…'); poll() }
+  if (!S.key && !ADMIN_PAGE) {
+    S.pendingJob = id;
+    return openGate(ui("Отчёт откроется после входа по ключу.", "Sign in with an access key to open this report."),
+      ui("Войдите, чтобы открыть отчёт", "Sign in to view the report"));
+  }
+  $('#result').classList.add('hidden'); $('#topicResult').classList.add('hidden');
+  $('#goBtn').disabled = true;
+  setProgress(0, 'Открываю отчёт…');
+  trackReport('analyze', id);
+  show('analyze');
+}
 
 /* ---------- отрисовка отчёта */
 /* ---------- уведомления в Telegram: «отчёт готов», «доступ заканчивается», акции */
@@ -435,13 +532,13 @@ function neighCard(r, base) {
   const dlt = r.delta == null ? '' : r.delta > 0 ? `<span class="nb-delta up">+${r.delta} к вашей</span>` : r.delta < 0 ? `<span class="nb-delta down">${r.delta} к вашей</span>` : '<span class="nb-delta">как ваша</span>';
   const ex = (r.examples || []).map(c => `<a class="nb-ex" href="${esc(c.url)}" target="_blank" rel="noopener">${avatar(c, 'ava xs')}<span>${esc(c.title)}<small>${fmt(c.subs)} подп. · ${ageTxt(c.age_days)}</small></span></a>`).join('');
   return `<div class="nb-card${r.low_data ? ' low' : ''}">
-    <div class="nb-top"><div class="nb-name">${esc(r.name)}</div><div class="nb-score pill ${tone(r.score)}">${r.score}</div></div>
+    <div class="nb-top"><div class="nb-name">${esc(r.name)}</div><div class="nb-score pill ${tone(r.score)}">${r.score ?? "—"}</div></div>
     <div class="nb-sub">${dlt}${r.range ? `<span class="nb-range">обычно ${r.range[0]}–${r.range[1]}</span>` : ''}</div>
     <div class="nb-facts">
       <span><b>${r.scores.entry_window}</b> окно входа</span>
       <span><b>${r.young_rising}</b> из ${r.channels} растут</span>
       <span><b>${fmt(r.median_views)}</b> просмотров</span>
-      <span><b>${r.scores.competition}</b> конкуренция</span>
+      <span><b>${r.scores.competition ?? "—"}</b> конкуренция</span>
     </div>
     ${ex ? `<div class="nb-exs">${ex}</div>` : ''}
     <div class="nb-foot"><span class="hint">надёжность: ${esc(r.reliability)}${r.low_data ? ' · мало данных' : ''}</span>
@@ -449,22 +546,24 @@ function neighCard(r, base) {
   </div>`
 }
 function renderNeighbors(d) {
-  const sec = $('#neighSec'), box = $('#neighBox'), jid = S.job;
+  const sec = $('#neighSec'), box = $('#neighBox'), run = reportRuns.get('analyze');
+  const jid = run?.id;
   const nb = d.neighbors;
   if (nb) {
     sec.classList.toggle('hidden', !(nb.rows || []).length);
     box.innerHTML = (nb.rows || []).map(r => neighCard(r, d.niche.overall)).join('');
     return
   }
-  if (!(d.neighbor_candidates || []).length) { sec.classList.add('hidden'); return }
+  if (!jid || !(d.neighbor_candidates || []).length) { sec.classList.add('hidden'); return }
   sec.classList.remove('hidden');
   box.innerHTML = `<div class="nb-wait"><div class="bar"><i id="nbBar" style="width:3%"></i></div><span id="nbMsg">Считаю соседние ниши: ${esc(d.neighbor_candidates.slice(0, 4).join(', '))}… обычно около минуты</span></div>`;
   if (S._nbFor === jid) return;
   S._nbFor = jid;
   const tick = async (start) => {
-    if (S.job !== jid) return;
+    if (reportRuns.get('analyze') !== run) return;
     try {
       const r = await api(`/api/job/${jid}/neighbors`, start ? { method: 'POST' } : {});
+      if (reportRuns.get('analyze') !== run) return;
       if (r.status === 'done') { d.neighbors = { rows: r.rows || [] }; if (S.data === d) renderNeighbors(d); return }
       if (r.status === 'error') { box.innerHTML = `<p class="hint">Соседние ниши не посчитались: ${esc(r.error || '')}</p>`; return }
       if (r.status === 'none') return tick(true);
@@ -489,7 +588,9 @@ function applyExcl(d) {
 }
 async function toggleExcl(id, on) {
   try {
-    const r = await api(`/api/job/${S.job}/exclude`, { method: 'POST', body: JSON.stringify({ channel_id: id, excluded: on }) });
+    const jid = S.job;
+    const r = await api(`/api/job/${jid}/exclude`, { method: 'POST', body: JSON.stringify({ channel_id: id, excluded: on }) });
+    if (reportRuns.get('analyze')?.id !== jid) return;
     render(r.result, false);
     toast(on ? 'Канал убран из ниши — оценки пересчитаны. В следующих анализах этой ниши он не появится' : 'Канал возвращён в нишу')
   } catch (x) { if (x.message !== 'auth') toast(x.message) }
@@ -533,12 +634,15 @@ function render(d, scroll = true) {
 
   const M = [
     [ui("Спрос", "Demand"), sc.demand, `обычно ${fmt(n.median_search_views)} просмотров на видео`],
-    [ui("Конкуренция", "Competition"), sc.competition, `каналов-гигантов ${n.big_channels_share}%`, true],
+    [ui("Конкуренция", "Competition"), sc.competition,
+      sc.competition == null ? ui("Мало данных о подписчиках", "Limited subscriber data")
+        : ui(`каналов-гигантов ${n.big_channels_share}%`, `${n.big_channels_share}% large channels`), true],
     [ui("Окно входа", "Entry opportunity"), sc.entry_window, `растут ${n.young_rising} молодых из ${n.relevant ?? n.analyzed} каналов ниши`],
-    [ui("Монетизация", "Monetization"), sc.monetization, `${n.rpm_category}: ~$${n.rpm_range[0]}–${n.rpm_range[1]} за 1000`],
     [ui("Свежесть", "New channel activity"), sc.freshness, `молодых каналов: ${n.young}`]];
   $('#meters').innerHTML = M.map(([t, v, h, inv]) => `<div class="meter"><div class="name">${t}<small>${esc(h)}</small></div>
-    <div class="track"><div class="fill" data-w="${v ?? 0}" style="background:${toneColor(inv ? 100 - (v ?? 0) : (v ?? 0))}"></div></div><div class="num">${fmt(v)}</div></div>`).join('');
+    <div class="track"><div class="fill" data-w="${v ?? 0}" style="background:${toneColor(inv ? 100 - (v ?? 0) : (v ?? 0))}"></div></div><div class="num">${fmt(v)}</div></div>`).join('')
+    + (n.rpm_range?.length ? `<p class="hint">${ui('Примерный доход за 1000 просмотров', 'Estimated revenue per 1,000 views')}
+      $${esc(n.rpm_range[0])}–$${esc(n.rpm_range[1])} · ${esc(n.rpm_category || '')}</p>` : '');
   setTimeout(() => $$('#meters .fill').forEach((f, i) => setTimeout(() => f.style.width = f.dataset.w + '%', reduce ? 0 : i * 110)), 60);
 
   // конкурент
@@ -581,8 +685,8 @@ function render(d, scroll = true) {
       <td class="r">${k.young_share}%</td></tr>`).join('');
 
   renderDur(d); renderTitles(d); renderSearches(d); renderFormats(d); renderForecast(d); renderGallery(d);
-  $('#watchBtn').disabled = n.overall == null; $('#watchBtn').textContent = 'Следить за нишей';
-  $('#radarBtn').disabled = n.overall == null; $('#radarBtn').textContent = '📡 Включить радар';
+  $('#watchBtn').disabled = n.overall == null && sc.demand == null; $('#watchBtn').textContent = 'Следить за нишей';
+  $('#radarBtn').disabled = n.overall == null && sc.demand == null; $('#radarBtn').textContent = '📡 Включить радар';
   $('#genAt').textContent = new Date(d.generated_at).toLocaleString(UI_LANG, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   reportTop($('#result'), $('#briefN'), d.brief, d.generated_at);
   if (scroll) $('#result').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
@@ -732,7 +836,7 @@ $$('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 function miniRing(s) {
   const C = 2 * Math.PI * 21;
   return `<div class="mini" title="Оценка роста"><svg width="52" height="52" viewBox="0 0 52 52"><circle cx="26" cy="26" r="21" fill="none" stroke="var(--sunk)" stroke-width="5"/>
-    <circle cx="26" cy="26" r="21" fill="none" stroke="var(--${tone(s)})" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - s / 100)}"/></svg><b>${s}</b></div>`
+    <circle cx="26" cy="26" r="21" fill="none" stroke="var(--${tone(s)})" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - (s ?? 0) / 100)}"/></svg><b>${s ?? "—"}</b></div>`
 }
 function spark(vals) {
   if (!vals || vals.length < 2) return '';
@@ -1288,11 +1392,10 @@ async function openCompare(ids) {
   if (reps.length < 2) { $('#cmpTable').innerHTML = ui('<tr><td><div class="empty">Не удалось загрузить отчёты.</div></td></tr>', "<tr><td><div class=\"empty\">Couldn't load reports.</div></td></tr>"); return }
   reps.forEach(applyExcl);
   const rows = [
-    ['Оценка ниши', r => r.niche.overall, 'max'],
+    ['Оценка ниши', r => r.niche.overall, null],
     [ui("Спрос", "Demand"), r => r.niche.scores.demand, 'max'],
     [ui("Конкуренция", "Competition"), r => r.niche.scores.competition, 'min'],
     [ui("Окно входа", "Entry opportunity"), r => r.niche.scores.entry_window, 'max'],
-    [ui("Монетизация", "Monetization"), r => r.niche.scores.monetization, 'max'],
     ['Обычно просмотров на видео', r => r.niche.median_search_views, 'max', fmt],
     ['Каналов-гигантов', r => r.niche.big_channels_share, 'min', v => v + '%'],
     ['Растущих новичков', r => r.niche.young_rising, 'max'],
@@ -1308,15 +1411,18 @@ async function openCompare(ids) {
     ['Лучшая идея', r => { const i = (r.video_ideas?.ideas || [])[0]; return i ? `${i.name} (${i.label.toLowerCase()})` : null }, null],
     ['Язык и страна', r => (LANGS[r.competitor.lang] || r.competitor.lang) + (r.dynamics?.region_name ? ', ' + r.dynamics.region_name : ''), null],
   ];
-  // итог: где заходить проще — по главным показателям, с весами как в оценке ниши
-  const key = [['entry_window', 0.30, 'окно входа шире'], ['demand', 0.30, 'спрос выше'], ['competition', -0.25, 'конкуренция ниже'], ['monetization', 0.15, 'монетизация выше']];
-  const pts = reps.map(r => key.reduce((s, [k, w]) => s + w * (r.niche.scores[k] || 0), 0));
-  const bi = pts.indexOf(Math.max(...pts)), best = reps[bi], rest = reps.filter((_, i) => i !== bi);
-  const why = key.filter(([k, w]) => rest.every(o => w > 0 ? best.niche.scores[k] > o.niche.scores[k] : best.niche.scores[k] < o.niche.scores[k])).map(x => x[2]);
-  const close = rest.some(o => Math.abs(o.niche.overall - best.niche.overall) <= 4);
+  const comparable = reps.every(r => r.niche.overall != null &&
+    (r.niche.score_version ?? 1) === (reps[0].niche.score_version ?? 1));
   $('#cmpSum').classList.remove('hidden');
-  $('#cmpSum').innerHTML = `<div class="cmp-win">${avatar(best.competitor, 'ava-s')}<div><small>${close ? 'Почти вровень, чуть лучше' : 'Заходить проще'}</small><b>${esc(best.competitor.title)}</b>
-    <span>${why.length ? why.join(', ') : 'в сумме показателей'}${close ? '. Разница небольшая — выбирайте по тому, что вам ближе снимать.' : '.'}</span></div></div>`;
+  if (comparable) {
+    const best = reps.reduce((leader, r) => r.niche.overall > leader.niche.overall ? r : leader);
+    const rest = reps.filter(r => r !== best);
+    const close = rest.some(r => best.niche.overall - r.niche.overall <= 4);
+    $('#cmpSum').innerHTML = `<div class="cmp-win">${avatar(best.competitor, 'ava-s')}<div><small>${close ? 'Оценки близки' : 'Заходить проще'}</small><b>${esc(best.competitor.title)}</b></div></div>`;
+  } else {
+    $('#cmpSum').textContent = ui('Для общего рейтинга нужны отчёты с оценкой по одной формуле. Сравнить отдельные показатели можно ниже.',
+      'The overall ranking requires scores calculated with the same formula. Individual metrics are below.');
+  }
   const head = `<tr><th></th>${reps.map(r => `<th>${avatar(r.competitor, 'ava-s')} ${esc(r.competitor.title)}<br><small class="hint">${(r.keywords || []).slice(0, 3).map(esc).join(', ')}</small></th>`).join('')}</tr>`;
   $('#cmpTable').innerHTML = head + rows.map(([label, get, best, f]) => {
     const vals = reps.map(r => { try { return get(r) } catch { return null } });
@@ -1338,11 +1444,11 @@ function renderTopic(d) {
   $('#subList').innerHTML = d.subniches.map((s, i) => `<article class="panel sub">
       <div class="sub-h">${miniRing(s.score)}
         <div><h3>${i + 1}. ${esc(s.name)}${s.is_topic ? ' <span class="pill grey">${ui("вся тема", "Full topic")}</span>' : ''}${s.low_data ? ' <span class="pill grey">${ui("мало данных", "Limited data")}</span>' : ''}${s.reliability ? ` <span class="pill ${{ 'высокая': 'hi', 'средняя': 'mid', 'низкая': 'lo' }[s.reliability]}" title="Насколько можно доверять оценке: зависит от числа каналов и устойчивости оценки">надёжность ${s.reliability}</span>` : ''}</h3>
-        <small class="hint">${s.range ? `оценка обычно ${s.range[0]}–${s.range[1]} · ` : ''}${s.channels} каналов · молодых ${s.young} · растущих новичков ${s.young_rising} · ${esc(s.rpm_category)} ~$${s.rpm_range[0]}–${s.rpm_range[1]} за 1000</small></div>
+        <small class="hint">${s.range ? `оценка обычно ${s.range[0]}–${s.range[1]} · ` : ''}${s.channels} каналов · молодых ${s.young} · растущих новичков ${s.young_rising}${s.subs_known != null ? ui(` · подписчики известны у ${s.subs_known} из ${s.channels}`, ` · subscriber counts for ${s.subs_known} of ${s.channels}`) : ''} · ${esc(s.rpm_category)} ~$${s.rpm_range[0]}–${s.rpm_range[1]} за 1000</small></div>
         <button class="btn sm" data-deep="${i}">${ui("Подробный анализ", "Detailed analysis")}</button></div>
       <div class="sub-m">
-        ${[[ui("Спрос", "Demand"), s.scores.demand], [ui("Конкуренция", "Competition"), s.scores.competition, true], [ui("Окно входа", "Entry opportunity"), s.scores.entry_window], [ui("Монетизация", "Monetization"), s.scores.monetization]].map(([t, v, inv]) =>
-          `<div><small>${t}</small><div class="track"><div class="fill" style="width:${v}%;background:${toneColor(inv ? 100 - v : v)}"></div></div><b>${v}</b></div>`).join('')}
+        ${[[ui("Спрос", "Demand"), s.scores.demand], [ui("Конкуренция", "Competition"), s.scores.competition, true], [ui("Окно входа", "Entry opportunity"), s.scores.entry_window]].map(([t, v, inv]) =>
+          `<div><small>${t}</small><div class="track"><div class="fill" style="width:${v ?? 0}%;background:${toneColor(inv ? 100 - (v ?? 0) : (v ?? 0))}"></div></div><b>${v ?? "—"}</b></div>`).join('')}
         <div><small>${ui("Обычно просмотров", "Typical views")}</small><b>${fmt(s.median_views)}</b>${s.recent_median_views != null ? `<small>за год: ${fmt(s.recent_median_views)}</small>` : ''}</div>
       </div>
       ${s.examples.length ? `<div class="sub-ex">${s.examples.map(c => `<a href="${esc(c.url)}" target="_blank" rel="noopener">${avatar(c, 'ava-s')}<span><b>${esc(c.title)}</b><small>${fmt(c.subs)} подп. · ${ageTxt(c.age_days)} · обычно ${fmt(c.median_views)}</small></span></a>`).join('')}</div>` : ''}
@@ -1412,7 +1518,8 @@ const chip = (v, l, cls = '') => `<span class="ph-chip ${cls}"><b>${v}</b>${l}</
 
 /* ---------- динамика ниши во времени */
 function watchTrend(H) {
-  H = H.filter(h => h.overall != null);
+  const version = H.at(-1)?.score_version ?? 1;
+  H = H.filter(h => h.overall != null && (h.score_version ?? 1) === version);
   if (H.length < 2) return ui('<p class="hint">График динамики появится после второго пересчёта.</p>', "<p class=\"hint\">Trends will appear after the second update.</p>");
   const W = 640, Ht = 150, P = 26, xs = i => P + (W - 2 * P) * i / (H.length - 1), ys = v => Ht - P - (Ht - 2 * P) * v / 100;
   const line = (k, col, dash) => { const pts = H.map((h, i) => h[k] != null ? `${xs(i)},${ys(h[k])}` : null).filter(Boolean); return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="${k === 'overall' ? 3 : 2}" ${dash ? 'stroke-dasharray="5 5"' : ''} stroke-linejoin="round" stroke-linecap="round"/>` : '' };
@@ -1462,20 +1569,9 @@ $('#thForm').onsubmit = async e => {
   store.set('nf_own', url);
   $('#thErr').textContent = ''; $('#thGo').disabled = true; $('#thResult').classList.add('hidden');
   thProgress(1, 'Запускаю…');
-  try {
-    const r = await api('/api/thumbs', { method: 'POST', body: JSON.stringify({ url, competitors: $('#thComp').value.trim() || null, topic: $('#thTopic').value.trim() || null, script: $('#thScript').value.trim() || null }) });
-    S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); thPoll()
-  } catch (x) { $('#thGo').disabled = false; $('#thProgress').classList.add('hidden'); if (x.message !== 'auth') $('#thErr').textContent = x.message }
+  submitReport('thumbs', '/api/thumbs', { url, competitors: $('#thComp').value.trim() || null, topic: $('#thTopic').value.trim() || null, script: $('#thScript').value.trim() || null });
 };
 function thProgress(p, m) { $('#thProgress').classList.remove('hidden'); $('#thMsg').textContent = progressText(m, p); $('#thPct').textContent = Math.round(p) + '%'; $('#thBar').style.width = p + '%' }
-async function thPoll() {
-  try {
-    const j = await api('/api/job/' + S.job);
-    if (j.status === 'done') { doneNotice(); $('#thGo').disabled = false; $('#thProgress').classList.add('hidden'); renderThumbs(j.result) }
-    else if (j.status === 'error') { $('#thGo').disabled = false; $('#thProgress').classList.add('hidden'); $('#thErr').textContent = j.error || 'Не получилось разобрать превью.'; refreshMe() }
-    else { thProgress(j.progress, j.message); setTimeout(thPoll, 1500) }
-  } catch (x) { $('#thGo').disabled = false; if (x.message !== 'auth') $('#thErr').textContent = x.message }
-}
 function thCard(v, own) {
   const p = v.perf, cls = p >= 1.5 ? '' : p <= 0.67 ? ' lo' : ' mid';
   return `<a class="g-item" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">
@@ -1522,7 +1618,7 @@ document.addEventListener('click', async e => {
   if (!x && !f) return;
   try {
     if (x) {
-      await api(`/api/job/${S.thJob || S.job}/thumbs-exclude`, { method: 'POST', body: JSON.stringify({ channel_id: x.dataset.thx, title: x.dataset.tht }) });
+      await api(`/api/job/${S.job}/thumbs-exclude`, { method: 'POST', body: JSON.stringify({ channel_id: x.dataset.thx, title: x.dataset.tht }) });
       x.closest('.tag-wrap').classList.add('gone'); x.remove();
       toast('Запомнил: при следующем разборе превью этого канала подберу другого конкурента')
     } else {
@@ -1801,16 +1897,7 @@ function vdProgress(p, m) { $('#vdProgress').classList.remove('hidden'); $('#vdM
 async function vdStart(path, body) {
   $('#vdErr').textContent = ''; $('#tdResult').classList.add('hidden'); $('#scResult').classList.add('hidden');
   vdProgress(1, 'Запускаю…');
-  try { const r = await api(path, { method: 'POST', body: JSON.stringify(body) }); S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); vdPoll() }
-  catch (x) { $('#vdProgress').classList.add('hidden'); if (x.message !== 'auth') $('#vdErr').textContent = x.message }
-}
-async function vdPoll() {
-  try {
-    const j = await api('/api/job/' + S.job);
-    if (j.status === 'done') { doneNotice(); $('#vdProgress').classList.add('hidden'); renderVideo(j.result) }
-    else if (j.status === 'error') { $('#vdProgress').classList.add('hidden'); $('#vdErr').textContent = j.error || 'Не получилось.'; refreshMe() }
-    else { vdProgress(j.progress, j.message); setTimeout(vdPoll, 1500) }
-  } catch (x) { if (x.message !== 'auth') $('#vdErr').textContent = x.message }
+  submitReport('video', path, body);
 }
 $('#tdForm').onsubmit = e => { e.preventDefault(); const u = $('#tdUrl').value.trim(); if (u) vdStart('/api/video/teardown', { url: u }) };
 $('#scForm').onsubmit = e => {
@@ -1946,26 +2033,14 @@ $('#ttList').onclick = e => { const b = e.target.closest('[data-ttdel]'); if (b)
 ['dragover', 'dragenter'].forEach(ev => $('#ttDrop').addEventListener(ev, e => { e.preventDefault(); $('#ttDrop').classList.add('over') }));
 ['dragleave', 'drop'].forEach(ev => $('#ttDrop').addEventListener(ev, e => { e.preventDefault(); $('#ttDrop').classList.remove('over') }));
 $('#ttDrop').addEventListener('drop', e => ttAdd(e.dataTransfer.files));
-function ttProgress(p, m) { $('#thProgress').classList.remove('hidden'); $('#thMsg').textContent = progressText(m, p); $('#thPct').textContent = Math.round(p) + '%'; $('#thBar').style.width = p + '%' }
 $('#ttForm').onsubmit = async e => {
   e.preventDefault();
   if (!S.ttImgs.length) return toast('Добавьте хотя бы одно превью');
   const src = $('#ttSrc').value || $('#ttUrl').value.trim();
   if (!src) return toast('Выберите отчёт по нише или вставьте ссылку на канал');
-  $('#thErr').textContent = ''; $('#ttResult').classList.add('hidden'); ttProgress(1, 'Запускаю…');
-  try {
-    const r = await api('/api/thumbtest', { method: 'POST', body: JSON.stringify({ source: src, images: S.ttImgs, titles: $$('.tt-title').map(i => i.value.trim()).filter(Boolean) }) });
-    S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); ttPoll()
-  } catch (x) { $('#thProgress').classList.add('hidden'); if (x.message !== 'auth') $('#thErr').textContent = x.message }
+  $('#thErr').textContent = ''; $('#ttResult').classList.add('hidden'); thProgress(1, 'Запускаю…');
+  submitReport('thumbs', '/api/thumbtest', { source: src, images: S.ttImgs, titles: $$('.tt-title').map(i => i.value.trim()).filter(Boolean) });
 };
-async function ttPoll() {
-  try {
-    const j = await api('/api/job/' + S.job);
-    if (j.status === 'done') { doneNotice(); $('#thProgress').classList.add('hidden'); renderThumbTest(j.result) }
-    else if (j.status === 'error') { $('#thProgress').classList.add('hidden'); $('#thErr').textContent = j.error || 'Не получилось.'; refreshMe() }
-    else { ttProgress(j.progress, j.message); setTimeout(ttPoll, 1500) }
-  } catch (x) { if (x.message !== 'auth') $('#thErr').textContent = x.message }
-}
 const ttTone = s => s >= 70 ? 'hi' : s >= 50 ? 'mid' : 'lo';
 function ttChecks(cs) {
   return `<ul class="tt-checks">${cs.map(c => `<li class="${c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'neu'}"><b>${esc(c.label)}</b><span>${esc(c.detail)}</span></li>`).join('')}</ul>`
@@ -1987,18 +2062,27 @@ function ttMock(d) {
 }
 function renderThumbTest(d) {
   setThMode('test');
-  S.ttV = S.ttV && d.variants.some(v => v.n === S.ttV) ? S.ttV : d.best_thumb; S.ttT = d.best_title;
+  S.ttV = d.best_thumb; S.ttT = d.best_title;
   const el = $('#ttResult'); el.classList.remove('hidden'); $('#thResult').classList.add('hidden');
-  const ns = d.niche_stats;
+  const ns = d.niche_stats, pairs = d.pairs || [], bestPair = pairs[0];
   const draw = () => {
+    const selected = pairs.find(pair => pair.thumb_n === S.ttV && pair.title_n === S.ttT);
     el.innerHTML = `<div class="sec"><div class="panel"><small class="hint">Тест превью · ниша «${esc(d.source_title || '')}» · сравнено с ${ns.videos} хитами</small>
-      <h2 class="tt-h">${d.variants.length > 1 ? `Сильнее всего — вариант ${d.best_thumb}` : `Оценка превью: ${d.variants[0].score} из 100`}${d.titles.length > 1 ? ` и название ${d.best_title}` : ''}</h2>
+      <h2 class="tt-h">${bestPair ? ui(`Лучшая пара: превью ${bestPair.thumb_n} + название ${bestPair.title_n}`, `Best pair: thumbnail ${bestPair.thumb_n} + title ${bestPair.title_n}`)
+        : d.variants.length > 1 ? `Сильнее всего — вариант ${d.best_thumb}` : `Оценка превью: ${d.variants[0].score} из 100`}${!bestPair && d.titles.length > 1 ? ` и название ${d.best_title}` : ''}</h2>
       <p class="hint" style="margin:0">У хитов ниши: лицо — ${Math.round(ns.face_share * 100)}%, ${ns.text_share == null ? 'по надписям нет данных OCR' : `надпись — ${Math.round(ns.text_share * 100)}%, обычно ${String(ns.words).replace('.', ',')} сл. на превью`}.</p>
       <div class="dl-row"><button class="btn chat-dl sm" data-export>⬇ Скачать для чата</button></div></div></div>
     <div class="sec"><h2 class="h2">${ui("Как это выглядит в выдаче", "Search preview")}</h2>
       ${d.variants.length > 1 || d.titles.length > 1 ? `<div class="tt-pick">${d.variants.length > 1 ? `<div class="seg">${d.variants.map(v => `<button type="button" data-ttv="${v.n}" aria-pressed="${v.n === S.ttV}">Превью ${v.n}</button>`).join('')}</div>` : ''}
         ${d.titles.length > 1 ? `<div class="seg">${d.titles.map(v => `<button type="button" data-ttt="${v.n}" aria-pressed="${v.n === S.ttT}">Название ${v.n}</button>`).join('')}</div>` : ''}</div>` : ''}
-      ${ttMock(d)}</div>
+      ${ttMock(d)}
+      ${selected ? `<p class="hint"><b>${ui("Оценка пары", "Pair score")} ${selected.score}/100.</b> ${selected.check.ok === true
+        ? ui("Текст обложки дополняет название.", "The thumbnail text complements the title.") : selected.check.ok === false
+          ? ui("Название повторяет надпись на обложке.", "The title repeats the thumbnail text.")
+          : ui("Сравнение текста недоступно.", "Text overlap could not be checked.")}</p>` : ''}
+      ${pairs.length > 1 ? `<details><summary>${ui("Все пары по оценке", "All pairs by score")}</summary><ul>${pairs.map(pair =>
+        `<li><button type="button" class="btn quiet sm" data-ttp="${pair.thumb_n}:${pair.title_n}">${ui("Превью", "Thumbnail")} ${pair.thumb_n} + ${ui("название", "title")} ${pair.title_n} · ${pair.score}/100</button></li>`).join('')}</ul></details>` : ''}
+    </div>
     <div class="sec"><h2 class="h2">${ui("Превью: проверка", "Thumbnail checks")}</h2><div class="tt-vars">${d.variants.map(v => `<div class="panel tt-var${v.n === d.best_thumb && d.variants.length > 1 ? ' best' : ''}">
       <div class="tt-vh"><img src="${v.img}" alt=""><div><span class="tt-score ${ttTone(v.score)}">${v.score}</span><b>Вариант ${v.n}</b>${v.n === d.best_thumb && d.variants.length > 1 ? ui('<span class="pill hi">лучший</span>', "<span class=\"pill hi\">Best option</span>") : ''}
         <div class="td-pal">${(v.palette || []).map(p => `<span style="background:${esc(p.hex)}"></span>`).join('')}</div></div></div>${ttChecks(v.checks)}</div>`).join('')}</div></div>
@@ -2007,6 +2091,12 @@ function renderThumbTest(d) {
       ${v.hooks.length ? `<p class="hint">Приёмы: ${v.hooks.map(esc).join(', ').toLowerCase()}</p>` : ''}${ttChecks(v.checks)}</div>`).join('')}</div></div>` : ''}`;
     $$('[data-ttv]', el).forEach(b => b.onclick = () => { S.ttV = +b.dataset.ttv; draw() });
     $$('[data-ttt]', el).forEach(b => b.onclick = () => { S.ttT = +b.dataset.ttt; draw() });
+    $$('[data-ttp]', el).forEach(b => b.onclick = () => {
+      [S.ttV, S.ttT] = b.dataset.ttp.split(':').map(Number);
+      draw();
+      const options = el.querySelector('details');
+      if (options) options.open = true;
+    });
   };
   draw(); reportTop(el, null, null);
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
@@ -2202,17 +2292,8 @@ $('#frForm').onsubmit = async e => {
   const src = $('#frSrc').value || $('#frUrl').value.trim();
   if (!src) return toast('Вставьте ссылку на свой канал или выберите отчёт по нише');
   $('#frErr').textContent = ''; $('#frResult').classList.add('hidden'); frProgress(1, 'Запускаю…');
-  try { const r = await api('/api/fresh', { method: 'POST', body: JSON.stringify({ source: src }) }); S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); frPoll() }
-  catch (x) { $('#frProgress').classList.add('hidden'); if (x.message !== 'auth') $('#frErr').textContent = x.message }
+  submitReport('fresh', '/api/fresh', { source: src });
 };
-async function frPoll() {
-  try {
-    const j = await api('/api/job/' + S.job);
-    if (j.status === 'done') { doneNotice(); $('#frProgress').classList.add('hidden'); renderFresh(j.result) }
-    else if (j.status === 'error') { $('#frProgress').classList.add('hidden'); $('#frErr').textContent = j.error || 'Не получилось.'; refreshMe() }
-    else { frProgress(j.progress, j.message); setTimeout(frPoll, 1500) }
-  } catch (x) { if (x.message !== 'auth') $('#frErr').textContent = x.message }
-}
 const frAge = a => a == null ? '' : a === 0 ? 'сегодня' : a === 1 ? 'вчера' : a + ' дн. назад';
 function renderFresh(d) {
   const el = $('#frResult'); el.classList.remove('hidden');
@@ -2235,7 +2316,8 @@ function renderFresh(d) {
     <a class="fr-img" href="https://www.youtube.com/watch?v=${esc(i.id)}" target="_blank" rel="noopener"><img loading="lazy" src="${ytImg(i.id)}" alt=""><b class="iv-x">${xr(i.x)}</b></a>
     <div class="fr-body"><span class="fr-badge">${i.verdict.icon} ${esc(i.verdict.label)}</span>
       <h3>${esc(i.title)}</h3>
-      <small class="hint">${esc(i.channel || '')} · ${fmt(i.views)} просм. · ${frAge(i.age)} · в ${xr(i.x).slice(1)} раза быстрее обычного для канала</small>
+      <small class="hint">${esc(i.channel || '')} · ${fmt(i.views)} просм. · ${frAge(i.age)} · ${xr(i.x)} ${i.measurement ? ui(`по замеру за ${i.measurement.age_h} ч`, `measured at ${i.measurement.age_h}h`) : ui("по оценке", "estimated")}</small>
+      ${i.measurement ? `<small class="hint">${ui(`${fmt(i.measurement.views)} просмотров на замере. Сравнение с ${i.measurement.sample_size} другими роликами канала того же возраста.`, `${fmt(i.measurement.views)} views at the time of measurement. Compared with ${i.measurement.sample_size} other videos from the channel at the same age.`)}</small>` : ''}
       <p class="fr-v">${esc(i.verdict.text)}</p>
       ${i.also.length ? `<p class="hint" style="margin:6px 0 0">Та же тема выстрелила ещё у: ${i.also.map(a => `<a href="https://www.youtube.com/watch?v=${esc(a.id)}" target="_blank" rel="noopener">${esc(a.channel || '')}</a> (${xr(a.x)})`).join(', ')}</p>` : ''}
       ${i.copies && i.copies.items.length ? `<details class="fr-cp"><summary>Похожие ролики за 2 недели: ${i.copies.n}</summary><ul>${i.copies.items.map(x => `<li><a href="https://www.youtube.com/watch?v=${esc(x.id)}" target="_blank" rel="noopener">${esc(x.title || '')}</a> <span class="hint">${esc(x.channel || '')} · ${fmt(x.views)} просм.</span></li>`).join('')}</ul></details>` : ''}
@@ -2294,19 +2376,8 @@ $('#molForm').onsubmit = async e => {
   if (!channel) return toast('Укажите ваш канал — разбор идёт по вашим хитам и провалам');
   try { localStorage.setItem('nf_mychan', channel) } catch {}
   $('#molErr').textContent = ''; $('#molResult').classList.add('hidden'); molProgress(1, 'Запускаю…');
-  try {
-    const r = await api('/api/molecules', { method: 'POST', body: JSON.stringify({ text, channel, title: $('#molTitle').value.trim(), source: $('#molSrc').value || null }) });
-    S.job = r.job_id; history.replaceState(null, '', '?job=' + S.job); refreshMe(); molPoll()
-  } catch (x) { $('#molProgress').classList.add('hidden'); if (x.message !== 'auth') $('#molErr').textContent = x.message }
+  submitReport('mol', '/api/molecules', { text, channel, title: $('#molTitle').value.trim(), source: $('#molSrc').value || null });
 };
-async function molPoll() {
-  try {
-    const j = await api('/api/job/' + S.job);
-    if (j.status === 'done') { doneNotice(); $('#molProgress').classList.add('hidden'); renderMol(j.result) }
-    else if (j.status === 'error') { $('#molProgress').classList.add('hidden'); $('#molErr').textContent = j.error || 'Не получилось.'; refreshMe() }
-    else { molProgress(j.progress, j.message); setTimeout(molPoll, 1500) }
-  } catch (x) { if (x.message !== 'auth') $('#molErr').textContent = x.message }
-}
 const mm = t => { t = Math.round(t || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') };
 function renderMol(d) {
   const el = $('#molResult'); el.classList.remove('hidden');

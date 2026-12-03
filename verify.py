@@ -27,6 +27,7 @@ def logscore(v, lo, hi):
 
 
 RISING = 55
+SCORE_VERSION = 2
 
 
 def unique_videos(entries):
@@ -59,35 +60,47 @@ def niche_verdict(overall):
     return "Слабая точка входа: ниша занята крупными каналами или спрос низкий."
 
 
-def niche_scores(rel, views, rpm):
-    """Оценки ниши из списка каналов ниши и просмотров видео поиска (та же формула, что в отчёте)."""
+def niche_scores(rel, views):
+    """Оценка по просмотрам и каналам ниши. Доход показывается отдельно."""
     young = [r for r in rel if r.get("young")]
     young_rising = [r for r in young if (r.get("rising_score") or 0) >= RISING]
     med_views = statistics.median(views) if views else 0
-    subs = [r["subs"] for r in rel if r.get("subs")]
-    big = (sum(1 for s in subs if s >= 500_000) / len(subs)) if subs else 0
-    med_subs = statistics.median(subs) if subs else 0
+    subs = [r["subs"] for r in rel if r.get("subs") is not None]
+    big = sum(s >= 500_000 for s in subs) / len(subs) if subs else None
+    med_subs = statistics.median(subs) if subs else None
     demand = logscore(med_views, 1e3, 1e6)
-    competition = clamp(0.6 * big * 100 + 0.4 * logscore(med_subs, 1e4, 5e6))
+    known = len(subs)
+    competition = None
+    if known >= 3 and known * 5 >= len(rel) * 3:
+        competition = clamp(0.6 * big * 100 + 0.4 * logscore(med_subs, 1e4, 5e6))
     window = clamp(len(young_rising) / max(len(rel), 1) * 250)
-    monet = clamp(sum(rpm) / 2 / 10 * 100)
     freshness = clamp(len(young) / max(len(rel), 1) * 200)
-    overall = 0.30 * demand + 0.25 * (100 - competition) + 0.30 * window + 0.15 * monet
-    return {"demand": demand, "competition": competition, "window": window, "monet": monet,
+    overall = (6 * demand + 5 * (100 - competition) + 6 * window) / 17 if competition is not None else None
+    return {"demand": demand, "competition": competition, "window": window,
             "freshness": freshness, "overall": overall, "med_views": med_views, "med_subs": med_subs,
-            "big_share": big, "young": young, "young_rising": young_rising}
+            "big_share": big, "subs_known": known, "young": young, "young_rising": young_rising}
 
 
-def bootstrap(rel, views, rpm, n=300, seed=11):
-    """Диапазон оценки: как она меняется, если взять другой случайный набор каналов и видео."""
-    if len(rel) < 3:
+def competition_check(stats, total):
+    state = "bad" if stats["competition"] is None else "ok" if stats["subs_known"] == total else "warn"
+    detail = f"Число подписчиков известно у {stats['subs_known']} из {total} каналов"
+    if state == "bad":
+        detail += ". Для оценки нужны данные минимум по 3 каналам и 60% выборки."
+    return {"key": "competition", "title": "Данные для оценки конкуренции", "state": state, "detail": detail}
+
+
+def bootstrap(rel, views, n=300, seed=11):
+    """Диапазон при другой выборке с той же долей известных подписчиков."""
+    if niche_scores(rel, views)["overall"] is None:
         return None
+    known = [r for r in rel if r.get("subs") is not None]
+    missing = [r for r in rel if r.get("subs") is None]
     rnd = random.Random(seed)
     vals = []
     for _ in range(n):
-        rs = [rnd.choice(rel) for _ in rel]
-        vs = [rnd.choice(views) for _ in views] if views else []
-        vals.append(niche_scores(rs, vs, rpm)["overall"])
+        rs = rnd.choices(known, k=len(known)) + rnd.choices(missing, k=len(missing))
+        vs = rnd.choices(views, k=len(views))
+        vals.append(niche_scores(rs, vs)["overall"])
     vals.sort()
     return [round(vals[int(0.1 * n)]), round(vals[int(0.9 * n) - 1])]
 
@@ -158,7 +171,7 @@ def crosscheck(channels, video_info, workers=4, per_channel=2):
 
 def level_of(checks):
     # «низкая» — только если не хватает самих данных; большой разброс оценки — это «средняя»
-    bad = sum(1 for c in checks if c["state"] == "bad" and c.get("key") in ("relevant", "crosscheck", "loaded"))
+    bad = sum(1 for c in checks if c["state"] == "bad" and c.get("key") in ("relevant", "crosscheck", "loaded", "competition"))
     warn = sum(1 for c in checks if c["state"] in ("warn", "bad"))
     if bad:
         return "низкая"

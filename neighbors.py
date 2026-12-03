@@ -78,8 +78,8 @@ def run_neighbors(res, progress=lambda p, m: None):
     ylang = niche.ylang_for(lang, region)
     script = "cyr" if lang in ("ru", "uk") else "lat" if lang == "en" or lang in A.insights.LATIN_HINTS else "other"
     max_age = (res.get("niche") or {}).get("max_age_days") or 730
-    rpm = tuple((res.get("niche") or {}).get("rpm_range") or (1, 4))
-    base = res.get("niche", {}).get("overall")
+    niche_scores = res.get("niche") or {}
+    base = niche_scores.get("overall") if niche_scores.get("score_version") == verify.SCORE_VERSION else None
 
     # ---- поиск по каждой теме: обычная выдача и за этот год
     progress(5, "Ищу соседние ниши на YouTube…")
@@ -151,24 +151,26 @@ def run_neighbors(res, progress=lambda p, m: None):
                   and (not kinds[e["channel_id"]] or kinds[e["channel_id"]] == e.get("format"))]
         if not verify.data_sufficient(chans, sample):
             continue
-        S = verify.niche_scores(chans, sample, rpm)
-        rng = verify.bootstrap(chans, sample, rpm, n=200)
+        S = verify.niche_scores(chans, sample)
+        score = round(S["overall"]) if S["overall"] is not None else None
+        rng = verify.bootstrap(chans, sample, n=200)
         width = (rng[1] - rng[0]) if rng else 99
         reliab = "высокая" if len(chans) >= 8 and width <= 16 else "средняя" if len(chans) >= 4 and width <= 28 else "низкая"
         yr = S["young_rising"]
         rows.append({
-            "name": p, "score": round(S["overall"]), "range": rng, "reliability": reliab,
-            "delta": round(S["overall"]) - base if base is not None else None,
-            "scores": {"demand": round(S["demand"]), "competition": round(S["competition"]),
-                       "entry_window": round(S["window"]), "monetization": round(S["monet"])},
+            "name": p, "score": score, "range": rng, "reliability": reliab,
+            "delta": score - base if base is not None and score is not None else None,
+            "scores": {"demand": round(S["demand"]),
+                       "competition": round(S["competition"]) if S["competition"] is not None else None,
+                       "entry_window": round(S["window"])},
             "channels": len(chans), "young": len(S["young"]), "young_rising": len(yr),
             "median_views": int(S["med_views"]),
             "examples": [{"title": c.get("title"), "url": c.get("url"), "avatar": c.get("avatar"), "subs": c.get("subs"),
                           "age_days": c.get("age_days"), "rising_score": c.get("rising_score")}
                          for c in sorted(yr or S["young"] or chans, key=lambda c: -(c.get("rising_score") or 0))[:2]],
-            "low_data": len(chans) < 4,
+            "low_data": score is None or len(chans) < 4,
         })
-    rows.sort(key=lambda r: (r["low_data"], -r["score"]))
+    rows.sort(key=lambda r: (r["score"] is None, r["low_data"], -(r["score"] or 0)))
     progress(100, "Готово")
     return {"rows": rows[:3], "generated_at": dt.datetime.now().isoformat(timespec="minutes"),
             "region_name": niche.REGION_NAMES.get(niche.split_ylang(ylang)[1], niche.split_ylang(ylang)[1])}

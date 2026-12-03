@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import analyzer as A
 import ideas
 import niche
+import radar
 import saturation
 import thumbs
 import transfer
@@ -29,25 +30,29 @@ def _terms(t):
     return set(ideas._stems(ideas._content(ideas.main_part(t))))
 
 
-def outliers(ch, vids):
-    """Свежие ролики канала, которые идут в разы быстрее его обычных роликов того же возраста."""
+def outliers(ch, vids, observations=()):
+    """Взлёты по замерам до 72 часов или по оценке, когда замеров мало."""
     long = [v for v in vids if A.video_format(v) == "long"]
     aged = [v["views"] for v in long if v.get("age") is not None and v["age"] >= 14]
-    if len(aged) < 4:
-        return []
-    med = statistics.median(aged)
-    if med < 800:          # у совсем маленьких каналов «×200» — это случайность, а не сигнал ниши
-        return []
+    med = statistics.median(aged) if len(aged) >= 4 else None
     out = []
     for v in long:
         a = v.get("age")
-        if a is None or not 0 <= a <= FRESH_DAYS or not med:
+        if a is None or not 0 <= a <= FRESH_DAYS:
             continue
-        x = v["views"] / (med * share(a))
-        if a < 1 and x < 4:          # ролику меньше суток — по нему ещё рано судить
-            continue
-        if x >= 2 and v["views"] >= 1000:
-            out.append(dict(v, x=round(x, 1), channel=ch["title"], channel_url=ch["url"], channel_median=med, subs=ch.get("subs")))
+        measured = radar.early_comparison(v["id"], observations)
+        if measured:
+            x = measured["ratio"]
+            if x < 2 or measured["views"] < 1000:
+                continue
+        else:
+            if med is None or med < 800:
+                continue
+            x = v["views"] / (med * share(a))
+            if x < (4 if a < 1 else 2) or v["views"] < 1000:
+                continue
+        out.append(dict(v, x=round(x, 1), channel=ch["title"], channel_url=ch["url"],
+                        channel_median=med, measurement=measured, subs=ch.get("subs")))
     return out
 
 
@@ -72,11 +77,12 @@ def refine(outs):
             views = info["view_count"] if info.get("view_count") is not None else v["views"]
             if not 0 <= age <= FRESH_DAYS:
                 continue          # на деле ролик старше трёх недель — это не «свежая» идея
-            x = views / (v["channel_median"] * share(age))
-            if age < 1 and x < 4:
-                continue
-            if x < 2 or views < 1000:
-                continue          # с точной датой ролик оказался обычным
+            if v.get("measurement"):
+                x = v["x"]
+            else:
+                x = views / (v["channel_median"] * share(age))
+                if x < (4 if age < 1 else 2) or views < 1000:
+                    continue          # с точной датой ролик оказался обычным
             v = dict(v, age=age, views=views, x=round(x, 1), exact=True)
         res.append(v)
     return res
@@ -222,7 +228,7 @@ def discover(chans, ylang, script_want, want=8, DIAG=None):
     return out, adj
 
 
-def run(src, prog=lambda p, m: None):
+def run(src, prog=lambda p, m: None, *, owner=None):
     """src — ссылка на канал или отчёт по нише (dict)."""
     chans = []
     DIAG = {}
@@ -271,12 +277,14 @@ def run(src, prog=lambda p, m: None):
     chans += more
 
     prog(55, "Ищу ролики, которые выстрелили за последние 3 недели…")
+    observations = radar.early_observations(owner, sorted({ch["id"] for ch, _ in chans if ch.get("id")}))
     outs = []
     for ch, vs in chans:
-        outs += outliers(ch, vs)
-    outs.sort(key=lambda v: -v["x"])
+        outs += outliers(ch, vs, observations.get(ch.get("id"), ()))
+    quality = lambda v: (v.get("measurement") is None, -v["x"])
+    outs.sort(key=quality)
     outs = refine(outs[:30]) + outs[30:]
-    outs.sort(key=lambda v: -v["x"])
+    outs.sort(key=quality)
     # одна тема у нескольких каналов — одна карточка
     groups = []
     for v in outs:
@@ -320,12 +328,12 @@ def run(src, prog=lambda p, m: None):
         vd = saturation.verdict(cp)
         m = g["main"]
         res.append({"id": m["id"], "title": m["title"], "channel": m["channel"], "channel_url": m["channel_url"],
-                    "views": m["views"], "age": m["age"], "x": m["x"], "subs": m.get("subs"),
+                    "views": m["views"], "age": m["age"], "x": m["x"], "subs": m.get("subs"), "measurement": m.get("measurement"),
                     "also": [{"id": a["id"], "title": a["title"], "channel": a["channel"], "views": a["views"], "x": a["x"]} for a in g["also"][:4]],
                     "copies": cp and {k: cp[k] for k in ("query", "n", "n_week", "weak", "items")},
                     "verdict": vd or {"key": "unknown", "label": "Не проверено", "icon": "❔", "text": "Не удалось проверить, сколько копий уже вышло."}})
     order = {"fresh": 0, "catching": 1, "unknown": 2, "burned": 3}
-    res.sort(key=lambda r: (order.get(r["verdict"]["key"], 2), -r["x"]))
+    res.sort(key=lambda r: (order.get(r["verdict"]["key"], 2), *quality(r)))
     prog(100, "Готово")
     return {"type": "fresh", "generated_at": dt.datetime.now().isoformat(timespec="minutes"), "source_title": title,
             "channels_checked": len(chans), "ideas": res, "lang": lang, "diag": dict(DIAG), "transfer": tr,

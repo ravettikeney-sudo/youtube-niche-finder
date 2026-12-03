@@ -495,7 +495,7 @@ def analyze_channel(base, limit=100, deep=False, lang=None, *, only=None):
     nd, od = _entry_date(newest), _entry_date(oldest)
     nv, ov = {}, {}
     # полные данные видео запрашиваем только если в списке нет дат или подписчиков (Shorts и т.п.)
-    if ents and (nd is None or not info.get("channel_follower_count")):
+    if ents and (nd is None or info.get("channel_follower_count") is None):
         nv = video_info(newest.get("id"))
         nd = nd or _d(nv.get("upload_date"))
     # «1 год назад» в списке — это любая дата от 1 до 2 лет: для возраста канала уточняем точную дату
@@ -506,7 +506,9 @@ def analyze_channel(base, limit=100, deep=False, lang=None, *, only=None):
 
     title = info.get("channel") or info.get("uploader") or re.sub(r"\s-\s(Videos|Shorts|Live).*$", "", info.get("title") or "")
     cid = info.get("channel_id") or (info.get("id") if str(info.get("id", "")).startswith("UC") else None)
-    subs = info.get("channel_follower_count") or nv.get("channel_follower_count")
+    subs = info.get("channel_follower_count")
+    if subs is None:
+        subs = nv.get("channel_follower_count")
 
     views = [e.get("view_count") for e in ents if e.get("view_count") is not None]
     today = dt.date.today()
@@ -1050,11 +1052,12 @@ def run_analysis(url, keywords=None, max_channels=30, per_query=25, max_age_days
         raise ValueError(f"Мало проверенных данных: {len(rel)} каналов ниши и {len(demand_views)} уникальных роликов в поиске. "
                          "Уточните запрос или добавьте каналы-примеры.")
     rpm, rpm_cat = estimate_rpm(cats, " ".join(kws + tags + prof_titles[:60]))
-    S = verify.niche_scores(rel, demand_views, rpm)
+    S = verify.niche_scores(rel, demand_views)
     young, young_rising = S["young"], S["young_rising"]
     med_views, med_subs, big_share = S["med_views"], S["med_subs"], S["big_share"]
-    demand, competition, window, monet, freshness, overall = (S[k] for k in ("demand", "competition", "window", "monet", "freshness", "overall"))
-    rng = verify.bootstrap(rel, demand_views, rpm)
+    demand, competition, window, freshness, overall = (S[k] for k in ("demand", "competition", "window", "freshness", "overall"))
+    rng = verify.bootstrap(rel, demand_views)
+    checks.append(verify.competition_check(S, len(rel)))
 
     lang_conf = sum(1 for r in rel if r.get("lang_source"))
     lang_off = sum(1 for r in analyzed if r.get("off_reason") == "другой язык")
@@ -1245,12 +1248,12 @@ def run_analysis(url, keywords=None, max_channels=30, per_query=25, max_age_days
         "neighbor_candidates": neighbor_cands,
         "video_ideas": video_ideas,
         "niche": {
-            "overall": round(overall), "verdict": verdict,
-            "scores": {"demand": round(demand), "competition": round(competition),
-                       "entry_window": round(window), "monetization": round(monet),
-                       "freshness": round(freshness)},
-            "median_search_views": int(med_views), "median_subs": int(med_subs),
-            "big_channels_share": round(big_share * 100),
+            "overall": round(overall) if overall is not None else None, "verdict": verdict,
+            "score_version": verify.SCORE_VERSION, "subs_known": S["subs_known"],
+            "scores": {"demand": round(demand), "competition": round(competition) if competition is not None else None,
+                       "entry_window": round(window), "freshness": round(freshness)},
+            "median_search_views": int(med_views), "median_subs": int(med_subs) if med_subs is not None else None,
+            "big_channels_share": round(big_share * 100) if big_share is not None else None,
             "rpm_range": rpm, "rpm_category": rpm_cat,
             "analyzed": len(analyzed), "relevant": len(rel), "young": len(young), "young_rising": len(young_rising),
             "max_age_days": max_age_days, "best_duration": best_dur,
