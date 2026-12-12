@@ -506,5 +506,19 @@
   "Сравнение роликов из файла": "Videos in the imported table",
   "Показы": "Impressions",
   "Просмотры": "Views",
-  "Средний просмотр": "Average viewed"
+  "Средний просмотр": "Average viewed",
+  "Смотреть пример отчёта": "View sample report",
+  "Формат видео": "Video format",
+  "Длинные видео": "Long-form videos",
+  "Пример отчёта": "Sample report",
+  "Открытый пример на реальных данных YouTube. Цифры сохранены на дату отчёта.": "A public sample based on YouTube data captured on the report date.",
+  "Проверить свою нишу": "Analyze your niche",
+  "Загружаю пример…": "Loading the sample…",
+  "Войти через Telegram": "Sign in with Telegram",
+  "Привязать этот ключ к Telegram": "Link this key to Telegram",
+  "Рейтинг подниш": "Subniche ranking",
+  "Как читать рейтинг": "How to read the ranking",
+  "Сравнивайте диапазоны оценки и число растущих каналов. При малой выборке проверьте ролики вручную.": "Compare score ranges and the number of growing channels. Review the videos manually when the sample is small.",
+  "Сколько анализов спишется": "Analysis cost",
+  "Пример из отчёта": "From a sample report"
 }

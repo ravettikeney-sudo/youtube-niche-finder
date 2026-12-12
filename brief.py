@@ -274,16 +274,15 @@ def topic(d):
     subs = d.get("subniches") or []
     if not subs:
         return None
-    out = []
-    b = subs[0]
-    out.append(_b(f"Лучшая подниша — «{b['name']}» ({b['score']} из 100).",
-                  f"Растущих новичков {b.get('young_rising', 0)} из {b.get('channels')} каналов, обычно {N(b.get('median_views'))} просмотров на видео.", "subList"))
-    weak = [s for s in subs if s["score"] < 45]
-    ok = [s for s in subs if s["score"] >= 60]
-    out.append(_b(f"Проверено {len(subs)} подниш, {d.get('channels_checked', '—')} каналов.",
-                  (f"Стоит смотреть: " + ", ".join(f"«{s['name']}» ({s['score']})" for s in ok[:4]) + "." if ok else "Сильных подниш не нашлось — тема плотно занята.")
-                  + (f" Слабые: " + ", ".join(f"«{s['name']}»" for s in weak[:3]) + "." if weak else ""), "subList"))
-    out.append(_b("Что делать:", f"Откройте «Подробный анализ» у «{b['name']}» — сервис разберёт её по каналу-примеру, с идеями роликов и планом входа.", "subList"))
+    out = [_b(d.get("verdict") or "Сравните подниши в таблице.",
+              f"Всего проверено каналов: {d.get('channels_checked', '—')}.", "subList")]
+    best = next((s for s in subs if s.get("recommended")), None)
+    if best:
+        lo, hi = best["range"]
+        out.append(_b(f"«{best['name']}» стоит проверить первой.",
+                      f"Оценка {best['score']} из 100, диапазон {lo}–{hi}. Разных растущих каналов: {best['independent_rising']}.",
+                      "subList"))
+    out.append(_b("Следующий шаг", "Выберите «Подробный анализ», чтобы получить идеи роликов и план входа по каналам-примерам.", "subList"))
     return {"title": f"Тема «{d.get('topic', '')}»", "items": out}
 
 

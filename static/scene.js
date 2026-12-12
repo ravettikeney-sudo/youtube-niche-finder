@@ -1,5 +1,4 @@
-/* Живые декорации: настоящее видео камина (справа внизу) и комнаты с телевизором (слева внизу),
-   анимация поиска: лента превью под лупой и «студия» с ростом просмотров и лайков. Анимация идёт только когда её видно,
+/* Анимация поиска: лента превью под лупой и «студия» с ростом просмотров и лайков. Анимация идёт только когда её видно,
    не чаще 30 кадров в секунду; при «уменьшить движение» в системе — один неподвижный кадр. */
 (function () {
   'use strict';
@@ -146,25 +145,7 @@
     return { frame, visible: () => onScreen(box) };
   }
 
-  /* ================= ВИДЕО ПО УГЛАМ ================= */
-  function cornerVideos() {
-    const big = matchMedia('(min-width: 1500px)');
-    const vids = [...document.querySelectorAll('.dec video')];
-    if (!vids.length) return;
-    let loaded = false;
-    const sync = () => {
-      if (!big.matches) { vids.forEach(v => v.pause()); return; }
-      if (!loaded) {  // WebM (Chrome, Firefox, Edge) и MP4 (Safari) — браузер возьмёт подходящий
-        vids.forEach(v => { v.innerHTML = `<source src="${v.dataset.src}.webm" type="video/webm"><source src="${v.dataset.src}.mp4" type="video/mp4">`; v.load(); });
-        loaded = true;
-      }
-      vids.forEach(v => { if (RM || document.hidden) v.pause(); else v.play().catch(() => {}); });
-    };
-    sync(); big.addEventListener('change', sync); document.addEventListener('visibilitychange', sync);
-  }
-
   function init() {
-    cornerVideos();
     const p = document.getElementById('progress'), tp = document.getElementById('thProgress');
     if (p) { scenes.push(scanner(p, 'niche')); scenes.push(studio(p, document.getElementById('pPct'))); }
     if (tp) { scenes.push(scanner(tp, 'thumbs')); scenes.push(studio(tp, document.getElementById('thPct'))); }

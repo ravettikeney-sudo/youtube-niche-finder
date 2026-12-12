@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 
 import access
+import customer_profile
 import paysettings
 
 TG_API = os.environ.get("TG_API", "https://api.telegram.org")
@@ -156,7 +157,7 @@ def key_text(info, plan_name):
             f"Ваш ключ доступа:\n<code>{h(info['key'])}</code>\n\n"
             f"Срок: {days_txt(info['days'])} — отсчёт начнётся с первого входа.\nЛимит: {lim}.\n\n"
             + (f"Нажмите кнопку ниже — сайт откроется, ключ подставится сам. Или зайдите на {h(site)} и вставьте ключ.\n\n" if site else "")
-            + "Ваши ключи всегда можно посмотреть командой /keys"
+            + "Ваши ключи — /keys. Открыть историю всех покупок — /profile."
             + (f"\n\n<i>Условия: {h(site)}/terms · Конфиденциальность: {h(site)}/privacy</i>" if site else ""))
 
 
@@ -297,6 +298,17 @@ def admin_link_url():
     return f"https://t.me/{u}?start=admin_{code}" if u else None
 
 
+def open_profile(chat, telegram_id):
+    site = site_url()
+    if not site.startswith("https://"):
+        return send(chat, "Вход в профиль появится после подключения HTTPS.")
+    token = customer_profile.login_link(telegram_id)
+    if not token:
+        return send(chat, "На этот Telegram ещё нет покупок. Если у вас обычный ключ, привяжите его из «Истории» на сайте.")
+    return send(chat, "Откройте профиль. Ссылка действует 10 минут и открывается один раз.",
+                ("Открыть историю", f"{site}/#profile={token}"))
+
+
 def on_message(m):
     chat = m.get("chat", {}).get("id")
     uid = m.get("from", {}).get("id")
@@ -310,6 +322,13 @@ def on_message(m):
         access.tg_user_seen(chat, (m.get("from") or {}).get("username"))
     except Exception:
         pass
+    profile_action = cmd == "/profile" or (cmd == "/start" and (arg == "profile" or arg.startswith("p_")))
+    if profile_action:
+        if uid != chat or m.get("chat", {}).get("type") != "private":
+            return
+        if arg.startswith("p_") and not customer_profile.claim(arg[2:], uid):
+            return send(chat, "Ссылка устарела или ключ уже привязан. Откройте «Историю» на сайте.")
+        return open_profile(chat, uid)
     if cmd == "/start" and arg.startswith("k_"):
         # привязка уведомлений к ключу: ссылка с сайта «Уведомления в Telegram»
         t = access.kv_get("tglink:" + arg[2:]) or {}
@@ -359,7 +378,7 @@ def on_message(m):
             lines.append(f"\nСайт: {h(site)}")
         return send(chat, "\n".join(lines))
     if cmd == "/help":
-        return send(chat, "Команды:\n/keys — ваши ключи и сколько осталось\n" + (f"\nТарифы и оплата: {h(site)}/#pricing\nУсловия: {h(site)}/terms\nКонфиденциальность: {h(site)}/privacy\nПоддержка: v01610050@gmail.com" if site else ""))
+        return send(chat, "Команды:\n/keys — ваши ключи и сколько осталось\n/profile — открыть историю покупок\n" + (f"\nТарифы и оплата: {h(site)}/#pricing\nУсловия: {h(site)}/terms\nКонфиденциальность: {h(site)}/privacy\nПоддержка: v01610050@gmail.com" if site else ""))
     send(chat, "Нажмите /keys, чтобы посмотреть свои ключи." + (f"\nКупить доступ: {h(site)}/#pricing" if site else ""))
 
 
@@ -371,7 +390,8 @@ def _loop(token, stop):
         if me.get("username") and me["username"] != cfg()["bot_username"]:
             save_cfg(bot_username=me["username"])
         tg("setMyCommands", token, commands=[{"command": "keys", "description": "Мои ключи и срок"},
-                                             {"command": "help", "description": "Помощь"},
+                                             {"command": "profile", "description": "Открыть историю покупок"},
+                                              {"command": "help", "description": "Помощь"},
                                              {"command": "stop", "description": "Выключить уведомления"}])
         tg("deleteWebhook", token)
         _state["error"] = None
