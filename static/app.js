@@ -1529,16 +1529,45 @@ function renderTopic(d) {
   reportTop($('#topicResult'), $('#briefT'), d.brief, d.generated_at);
   $('#topicResult').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }
-let demoReport;
+let demoRequest;
+function getDemoReport() {
+  if (!demoRequest) demoRequest = fetch('/static/examples/megaprojects.json').then(response => {
+    if (!response.ok) throw new Error();
+    return response.json();
+  }).catch(error => { demoRequest = null; throw error });
+  return demoRequest;
+}
+async function showSearchExample() {
+  try {
+    const report = await getDemoReport();
+    const videos = report.subniches.find(row => row.is_topic)?.top_videos || [];
+    const hits = videos.filter(video => video.multiple > 1);
+    const example = hits[1] || hits[0];
+    if (!example) return;
+    const thumb = video => `https://i.ytimg.com/vi/${encodeURIComponent(video.id)}/mqdefault.jpg`;
+    $('#searchExampleThumb').src = thumb(example);
+    $('#searchExampleLink').href = `https://www.youtube.com/watch?v=${encodeURIComponent(example.id)}`;
+    $('#searchExampleTitle').textContent = example.title;
+    $('#searchExampleGain').textContent = ui(`${fmt(example.multiple)}× к обычным просмотрам`,
+                                            `${fmt(example.multiple)}× typical views`);
+    const date = new Date(report.generated_at).toLocaleDateString(UI_LANG, { dateStyle: 'medium' });
+    $('#searchExampleMeta').textContent = `${example.channel} · ${date}`;
+    const fan = $('#searchFan');
+    videos.slice(0, 3).forEach(video => {
+      const img = new Image(160, 90);
+      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.src = thumb(video);
+      fan.append(img);
+    });
+    fan.classList.remove('hidden');
+    $('#searchExample').classList.remove('hidden');
+  } catch {
+    // Демо можно открыть повторно, а поиск доступен и без примера.
+  }
+}
 async function loadDemo() {
   const status = $('#demoStatus');
   try {
-    if (!demoReport) {
-      const response = await fetch('/static/examples/megaprojects.json');
-      if (!response.ok) throw new Error();
-      demoReport = await response.json();
-    }
-    const d = demoReport;
+    const d = await getDemoReport();
     $('#demoTitle').textContent = ui(`Тема: ${d.topic}`, `Topic: ${d.topic}`);
     status.textContent = topicVerdict(d);
     $('#demoMeta').textContent = topicMeta(d);
@@ -1560,6 +1589,8 @@ document.addEventListener('click', e => {
   window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
   toast('Подставил каналы-примеры и ключевую фразу подниши. Нажмите «Найти нишу».')
 });
+
+if (!ADMIN_PAGE) showSearchExample();
 
 /* ---------- стена из превью-хитов и карта пути */
 const WALL = ["EdjUeSwmCv8", "ZeeQ4CZ-GPk", "Sr0iFg9D0Aw", "KvLWuK2TU-w", "cDf98hISlDA", "kLS5Cg_yNdM", "vDmjw-c_R2k", "o1qc29t04GI", "kZ01ojPKaQw", "SmdYWanW8tQ", "hSH0qU1odBI", "LbbaSZz7XL0", "vRtybV6XKVs", "-6ueG_azKos", "PODH_s-U2l4", "8NFqnhWHxNY", "ZaR2636dwF4", "gD319NmeSSM", "JSa31h-v4d4", "xoqNoGvMMUA", "25JUEkGBRrs", "Jb41u1XyKQY", "bFrmJMEdHCc", "Fg9YaXfrv28", "EYxWh1yP2fU", "Kg7FFad7J_8", "2USa5plcv6U", "YGsQOWqc8Kw", "lUclitPknhE", "I4cPgaItmpI", "OT42o5ey-QQ", "c-8LxsXDOYg", "OBl6n6ECVUA", "KWHb0ITnXmQ", "O0wf7bFJrqM", "afuUIpyuZkc", "kI5HquCFFHQ", "f4q2SZj4O9M", "pA3VhqEF04w", "XVNWwL7I45g", "96-s5ZktURI", "p0pGP-dNQ3c", "0awS5j1l_2k", "gb1ZePIXr3I", "PsM1x9IXdes", "Or-6O2GUab8", "Q6f_5a_4Quc", "rAWZWoZgEDk", "D2mgkP-OB4Q", "VucgIgX94Mg", "225S-BDl2Ao", "1bkWSI5IKx0", "RAq7uQAB3l4", "Oi_NMftAMJ0", "agZgIh_yTx4", "tA-3Dypr_G8"];
