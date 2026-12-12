@@ -127,8 +127,9 @@ def create(code_hash, report, job_id):
 
 def list_for(code_hash=None):
     with access._lock, access._db() as c:
-        rows = c.execute("SELECT * FROM radars WHERE active=1" + ("" if code_hash is None else " AND code_hash=?") + " ORDER BY created_at DESC",
-                         () if code_hash is None else (code_hash,)).fetchall()
+        hashes = () if code_hash is None else (code_hash,) if isinstance(code_hash, str) else code_hash
+        scope = f" AND code_hash IN ({','.join('?' for _ in hashes)})" if hashes else ""
+        rows = c.execute("SELECT * FROM radars WHERE active=1" + scope + " ORDER BY created_at DESC", hashes).fetchall()
     return [_row(r) for r in rows]
 
 

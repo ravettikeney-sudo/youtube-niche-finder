@@ -200,6 +200,7 @@ def topic_md(d):
     L = [f"# Поиск ниш по теме: {d.get('topic')}\n",
          INTRO.format(date=d.get("generated_at", ""), ask="Выбери из этих подниш лучшую для нового канала, объясни почему и предложи 10 тем первых видео."),
          f"**Вывод:** {d.get('verdict', '')}\n", f"Проверено каналов: {d.get('channels_checked')}\n",
+         f"Формат: {d['format']}\n" if d.get("format") else "",
          "## Подниши\n",
          table(["Подниша", "Оценка", "Спрос", "Конкуренция", "Окно входа", "Медиана просмотров", "Каналов", "Молодых", "Растущих новичков", "Доход за 1000"],
                [[s["name"], s["score"], s["scores"].get("demand"), s["scores"].get("competition"), s["scores"].get("entry_window"),
@@ -207,6 +208,10 @@ def topic_md(d):
                  "$" + "–".join(str(x) for x in s.get("rpm_range") or [])] for s in d.get("subniches") or []])]
     for s in d.get("subniches") or []:
         L.append(f"### {s['name']} — {n(s.get('score'))}\n")
+        if s.get("range"):
+            L.append(f"Диапазон оценки: {s['range'][0]}–{s['range'][1]}.")
+        if s.get("independent_rising") is not None:
+            L.append(f"Разных растущих групп каналов: {s['independent_rising']}. Проверено видео: {s.get('videos_checked', '—')}.")
         if s.get("examples"):
             L.append("Каналы: " + "; ".join(f"{e['title']} ({n(e.get('subs'))} подп., {age(e.get('age_days'))}) {e['url']}" for e in s["examples"]) + "\n")
         if s.get("top_videos"):

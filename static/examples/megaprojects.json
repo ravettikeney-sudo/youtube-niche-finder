@@ -1,0 +1,306 @@
+{
+  "type": "topic",
+  "topic": "abandoned megaprojects",
+  "lang": "en",
+  "generated_at": "2026-12-12T05:45",
+  "subniches": [
+    {
+      "name": "impossible places",
+      "is_topic": false,
+      "score": 87,
+      "scores": {
+        "demand": 62,
+        "competition": 0,
+        "entry_window": 100
+      },
+      "subs_known": 6,
+      "median_views": 71527,
+      "recent_median_views": 5714,
+      "channels": 6,
+      "young": 4,
+      "young_rising": 3,
+      "independent_channels": 6,
+      "independent_rising": 3,
+      "videos_checked": 8,
+      "rpm_range": [
+        1,
+        4
+      ],
+      "rpm_category": "Не определена",
+      "examples": [
+        {
+          "title": "Earth Vault Wild",
+          "url": "https://www.youtube.com/channel/UCVEv6fwcMuAw2maHR-qCwhg",
+          "avatar": "https://yt3.googleusercontent.com/SGKJmq3HKg6CvSxqQSMzn16Lug04CAIdc5DSnOV8vkdm7e4HntiQMkkDZaRyKkks09UdjnRMUg=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 62,
+          "age_days": 76,
+          "rising_score": 71,
+          "median_views": 465
+        },
+        {
+          "title": "Megaprojects Atlas",
+          "url": "https://www.youtube.com/channel/UCyx0q1MV-BjIn57V1264oZg",
+          "avatar": "https://yt3.googleusercontent.com/QLyrx15V5HyCCbw88FckPgeBZ0-A8in-OlCjkIHnvA1q2zPLWJukXQFZSpEveD-wmHFe2H8y1g=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 33,
+          "age_days": 79,
+          "rising_score": 69,
+          "median_views": 129
+        },
+        {
+          "title": "Erased From Earth",
+          "url": "https://www.youtube.com/channel/UCDKMo-2GkjZoXvJ7WZsCdzQ",
+          "avatar": "https://yt3.googleusercontent.com/IvtHHDW35CMlcnHFOZi81nTItU35y7D7pwaxSIJm3RuIxFFOccxTVVEQkDmLRifNn3RpypkvSrk=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 26,
+          "age_days": 137,
+          "rising_score": 61,
+          "median_views": 213
+        }
+      ],
+      "top_videos": [
+        {
+          "id": "IkFB4VM3zeg",
+          "title": "IMPOSSIBLE WONDERS | 35 Megaprojects That Are Changing the World Forever | Travel Documentary 4K",
+          "views": 1217639,
+          "channel": "Top Unreal Planet 4K",
+          "multiple": 3430.0
+        },
+        {
+          "id": "u_A-JMaC0RI",
+          "title": "Impossible Places | 40 Most Unbelievable Megaprojects That Have Shocked the World | 4K Travel",
+          "views": 207038,
+          "channel": "Banana Planet TV",
+          "multiple": 15.9
+        },
+        {
+          "id": "QVnQSsxPP0E",
+          "title": "Impossible Places | 30 Examples of Urban Hell on Earth | 4K Travel Documentary",
+          "views": 9433,
+          "channel": "Impossible Earth",
+          "multiple": 2.1
+        }
+      ],
+      "low_data": false,
+      "range": [
+        68,
+        92
+      ],
+      "reliability": "средняя",
+      "recommended": true
+    },
+    {
+      "name": "skyscraper",
+      "is_topic": false,
+      "score": 70,
+      "scores": {
+        "demand": 100,
+        "competition": 34,
+        "entry_window": 42
+      },
+      "subs_known": 6,
+      "median_views": 1125189,
+      "recent_median_views": 1685,
+      "channels": 6,
+      "young": 1,
+      "young_rising": 1,
+      "independent_channels": 5,
+      "independent_rising": 1,
+      "videos_checked": 5,
+      "rpm_range": [
+        1,
+        4
+      ],
+      "rpm_category": "Не определена",
+      "examples": [
+        {
+          "title": "MegaBuilds Signal",
+          "url": "https://www.youtube.com/channel/UCqDqOR8PQf4NNU8wLt0jlTQ",
+          "avatar": "https://yt3.googleusercontent.com/s7Z8NalLBdmqih0UBf3LFWaKuEqSgQdlbLsVvtPlasuVAPCeMt9uFt5LwOeUN0VVleS7JIW0qQ=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 20500,
+          "age_days": 408,
+          "rising_score": 58,
+          "median_views": 3500
+        }
+      ],
+      "top_videos": [
+        {
+          "id": "XJ84oM7Fs7Y",
+          "title": "5 Skyscrapers that Never Existed",
+          "views": 2424330,
+          "channel": "MegaBuilds",
+          "multiple": 11.9
+        },
+        {
+          "id": "1h648ZlJFtM",
+          "title": "Chicago is Building a Skyscraper in an Abandoned Hole",
+          "views": 1308515,
+          "channel": "The B1M",
+          "multiple": 1.0
+        },
+        {
+          "id": "qsWmUtN1WsA",
+          "title": "New York’s $400M Abandoned Leaning Skyscraper",
+          "views": 1125189,
+          "channel": "MegaBuilds Signal",
+          "multiple": 321.5
+        }
+      ],
+      "low_data": false,
+      "range": [
+        29,
+        87
+      ],
+      "reliability": "низкая",
+      "recommended": false
+    },
+    {
+      "name": "engineering documentary",
+      "is_topic": false,
+      "score": null,
+      "scores": {
+        "demand": 6,
+        "competition": 3,
+        "entry_window": 100
+      },
+      "subs_known": 4,
+      "median_views": 1520,
+      "recent_median_views": 1520,
+      "channels": 4,
+      "young": 2,
+      "young_rising": 2,
+      "independent_channels": 4,
+      "independent_rising": 2,
+      "videos_checked": 1,
+      "rpm_range": [
+        4,
+        10
+      ],
+      "rpm_category": "Science & Technology",
+      "examples": [
+        {
+          "title": "Proof of Concrete",
+          "url": "https://www.youtube.com/channel/UC220sYFlrqkzzHXSnUY2s9Q",
+          "avatar": "https://yt3.googleusercontent.com/H2SxpHZhSgKC6XRUcgvqfAxXxA97DTJISRa8yhbly9MOWpcgR85F0e8KEj9_CWfjZET9_Iv_6A=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 165,
+          "age_days": 441,
+          "rising_score": 74,
+          "median_views": 443
+        },
+        {
+          "title": "Earth Vault Wild",
+          "url": "https://www.youtube.com/channel/UCVEv6fwcMuAw2maHR-qCwhg",
+          "avatar": "https://yt3.googleusercontent.com/SGKJmq3HKg6CvSxqQSMzn16Lug04CAIdc5DSnOV8vkdm7e4HntiQMkkDZaRyKkks09UdjnRMUg=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 62,
+          "age_days": 76,
+          "rising_score": 71,
+          "median_views": 465
+        }
+      ],
+      "top_videos": [
+        {
+          "id": "10kpvj9KF20",
+          "title": "Ghost Structures: The World's Most Expensive Abandoned Megaprojects | Full Documentary",
+          "views": 1520,
+          "channel": "Luxified",
+          "multiple": 0.2
+        }
+      ],
+      "low_data": true,
+      "range": null,
+      "reliability": "низкая",
+      "recommended": false
+    },
+    {
+      "name": "abandoned megaprojects",
+      "is_topic": true,
+      "score": 62,
+      "scores": {
+        "demand": 36,
+        "competition": 17,
+        "entry_window": 71
+      },
+      "subs_known": 21,
+      "median_views": 11958,
+      "recent_median_views": 3571,
+      "channels": 21,
+      "young": 8,
+      "young_rising": 6,
+      "independent_channels": 21,
+      "independent_rising": 6,
+      "videos_checked": 33,
+      "rpm_range": [
+        1,
+        4
+      ],
+      "rpm_category": "Не определена",
+      "examples": [
+        {
+          "title": "Proof of Concrete",
+          "url": "https://www.youtube.com/channel/UC220sYFlrqkzzHXSnUY2s9Q",
+          "avatar": "https://yt3.googleusercontent.com/H2SxpHZhSgKC6XRUcgvqfAxXxA97DTJISRa8yhbly9MOWpcgR85F0e8KEj9_CWfjZET9_Iv_6A=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 165,
+          "age_days": 441,
+          "rising_score": 74,
+          "median_views": 443
+        },
+        {
+          "title": "Earth Vault Wild",
+          "url": "https://www.youtube.com/channel/UCVEv6fwcMuAw2maHR-qCwhg",
+          "avatar": "https://yt3.googleusercontent.com/SGKJmq3HKg6CvSxqQSMzn16Lug04CAIdc5DSnOV8vkdm7e4HntiQMkkDZaRyKkks09UdjnRMUg=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 62,
+          "age_days": 76,
+          "rising_score": 71,
+          "median_views": 465
+        },
+        {
+          "title": "Megaprojects Atlas",
+          "url": "https://www.youtube.com/channel/UCyx0q1MV-BjIn57V1264oZg",
+          "avatar": "https://yt3.googleusercontent.com/QLyrx15V5HyCCbw88FckPgeBZ0-A8in-OlCjkIHnvA1q2zPLWJukXQFZSpEveD-wmHFe2H8y1g=s176-c-k-c0x00ffffff-no-rj",
+          "subs": 33,
+          "age_days": 79,
+          "rising_score": 69,
+          "median_views": 129
+        }
+      ],
+      "top_videos": [
+        {
+          "id": "on2yz8SN3fg",
+          "title": "Most Useless Megaprojects in the World",
+          "views": 55272802,
+          "channel": "MegaBuilds",
+          "multiple": 270.9
+        },
+        {
+          "id": "sYFbyZBvnlU",
+          "title": "Inside Europe's $1BN Abandoned Mega Build",
+          "views": 9356729,
+          "channel": "The B1M",
+          "multiple": 7.5
+        },
+        {
+          "id": "psU4YbCf0bE",
+          "title": "When Mega Projects Were Complete Failures",
+          "views": 5493386,
+          "channel": "BE AMAZED",
+          "multiple": 8.3
+        }
+      ],
+      "low_data": false,
+      "range": [
+        47,
+        73
+      ],
+      "reliability": "средняя",
+      "recommended": false
+    }
+  ],
+  "best_score": 87,
+  "verdict": "Первая для проверки — «impossible places»: 3 разных растущих каналов.",
+  "leaders": [
+    "impossible places"
+  ],
+  "format": "long",
+  "exclude_words": [],
+  "channels_checked": 47,
+  "region": "US",
+  "region_name": "США"
+}

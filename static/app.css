@@ -413,6 +413,18 @@ table.cmp td.best{background:var(--hi-soft);color:var(--hi);font-weight:700}
 /* ---------- темы */
 .topic-head h2{font-family:var(--display);font-size:24px;margin:0 0 8px;letter-spacing:-.02em}
 .subs{display:grid;gap:16px}
+.niche-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}
+.niche-actions .hint{margin:0}
+.topic-filters,.topic-shortlist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
+.topic-filters .field{width:100%}
+.topic-shortlist:empty{display:none}
+.topic-shortlist .panel{padding:14px;min-width:0;overflow-wrap:anywhere}
+.topic-shortlist b,.topic-shortlist small{display:block}
+.topic-shortlist small{color:var(--muted);margin-top:4px}
+.sub .sub-meta{display:block;margin-top:6px}
+.sub-evidence{display:grid;gap:6px;padding-left:20px}
+#v-demo .ph-text .btn{margin-top:12px}
+@media(max-width:600px){.topic-filters,.topic-shortlist{grid-template-columns:1fr}.topic-shortlist{gap:8px}}
 .sub-h{display:flex;gap:14px;align-items:center}
 .sub-h>div:not(.mini){flex:1;min-width:0}
 .sub-h .mini{flex:none}

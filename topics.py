@@ -98,7 +98,20 @@ def derive_subniches(topic, chans, excl, n=MAX_SUB, want="cyr"):
     return out
 
 
-def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, exclude=None, max_age_days=730, region=None):
+def rank_subniches(rows):
+    for row in rows:
+        row["recommended"] = (not row["is_topic"] and row["score"] is not None
+                              and row["reliability"] != "низкая" and row["independent_rising"] >= 2)
+    rows.sort(key=lambda row: (row["is_topic"], not row["recommended"], row["score"] is None,
+                               -(row["range"] or [0])[0], -(row["score"] or 0), row["name"]))
+    candidates = [row for row in rows if row["recommended"]]
+    if not candidates:
+        return []
+    lo, hi = candidates[0]["range"]
+    return [row["name"] for row in candidates if row["range"][1] >= lo and row["range"][0] <= hi]
+
+
+def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, exclude=None, max_age_days=730, region=None, video_format="long"):
     region = None if region in (None, "", "auto") else region.upper()
     topic = re.sub(r"\s+", " ", topic).strip()
     if lang in (None, "", "auto"):
@@ -111,7 +124,7 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
     def analyze_many(cids, p0, p1, label):
         out = {}
         with ThreadPoolExecutor(A.WORKERS) as ex:
-            futs = {ex.submit(A.analyze_channel, f"https://www.youtube.com/channel/{cid}", 60, False, ylang): cid for cid in cids}
+            futs = {ex.submit(A.analyze_channel, f"https://www.youtube.com/channel/{cid}", 60, False, ylang, only=video_format): cid for cid in cids}
             for i, fu in enumerate(as_completed(futs), 1):
                 cid = futs[fu]
                 try:
@@ -120,6 +133,9 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
                     r = None
                 if r:
                     r["id"] = r["id"] or cid
+                    if r.get("joined"):
+                        r["age_days"] = (dt.date.today() - dt.date.fromisoformat(r["joined"])).days
+                        r["age_exact"] = True
                     r["young"] = bool(r["age_exact"] and r["age_days"] is not None and r["age_days"] <= max_age_days)
                     r["lang_ok"] = niche.channel_lang_ok(r["titles"][:30], want, r.get("description")) \
                         and not (r.get("audio_lang") and r["audio_lang"] != lang)
@@ -135,7 +151,8 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
         return out
 
     def ok(e):
-        return not excl(e.get("title")) and (not same_lang or niche.same_script(e.get("title"), want))
+        return (e.get("format") == video_format and not excl(e.get("title"))
+                and (not same_lang or niche.same_script(e.get("title"), want)))
 
     # ---- 1. каналы темы: поиск по самой теме
     progress(4, "Ищу каналы по теме…")
@@ -167,10 +184,10 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
     progress(43, f"Поднишы: {', '.join(subs)}")
     subs = [topic.lower()] + subs
 
-    # ---- 3. поиск по каждой поднише (по самой фразе: так её и ищут зрители)
+    # ---- 3. ищем поднишу в контексте исходной темы
     jobs = [(sn, f, sp) for sn in subs[1:] for f, sp in (("relevance", ""), ("year", A.SEARCH_FILTERS["year"]))]
     with ThreadPoolExecutor(A.WORKERS) as ex:
-        futs = {ex.submit(A.search, sn, 25, sp, ylang): (sn, f) for sn, f, sp in jobs}
+        futs = {ex.submit(A.search, f"{topic} {sn}", 30, sp, ylang): (sn, f) for sn, f, sp in jobs}
         for i, fu in enumerate(as_completed(futs), 1):
             sn, f = futs[fu]
             found[sn] += [dict(e, _f=f) for e in (fu.result() or []) if ok(e)]
@@ -215,21 +232,30 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
                 chans.append(r)
         chosen = {c["id"]: {"videos": "long", "shorts": "shorts", "streams": "live"}.get(c.get("format")) for c in chans}
         sample = [e for e in verify.unique_videos(found[s])
-                  if chosen.get(e["channel_id"]) == e.get("format") and e["channel_id"] in chosen]
+                  if chosen.get(e["channel_id"]) == e.get("format") and e["channel_id"] in chosen
+                  and (s == topic.lower() or own & _stems(e.get("title") or ""))]
         views = [e["view_count"] for e in sample if e.get("view_count") is not None]
-        if not verify.data_sufficient(chans, views):
+        if not views:
             continue
+        groups = families(chans)
+        independent = len(set(groups.values()))
+        enough = verify.data_sufficient(chans, views) and independent >= 3
         rpm, rpm_cat = A.estimate_rpm([], s + " " + topic)
         # те же формулы, что в отчёте по каналу, + диапазон оценки на случайных подвыборках
         S = verify.niche_scores(chans, views)
         med_v, young, yr = S["med_views"], S["young"], S["young_rising"]
         demand, competition, window, overall = S["demand"], S["competition"], S["window"], S["overall"]
-        rng = verify.bootstrap(chans, views, n=200)
+        overall = overall if enough else None
+        rng = verify.bootstrap(chans, views, n=200) if overall is not None else None
         width = (rng[1] - rng[0]) if rng else 99
-        reliab = "высокая" if len(chans) >= 8 and width <= 16 else "средняя" if len(chans) >= 4 and width <= 28 else "низкая"
+        reliab = "высокая" if independent >= 8 and width <= 16 else "средняя" if independent >= 4 and width <= 28 else "низкая"
+        independent_rising = len({groups[c["id"]] for c in yr})
         eligible = {e["id"] for e in sample}
         recent = verify.unique_videos(e for e in found[s] if e["_f"] == "year" and e["id"] in eligible and e.get("view_count") is not None)
-        top_v = sorted((e for e in sample if e.get("view_count") is not None), key=lambda e: -e["view_count"])[:3]
+        top_v = {}
+        for video in sorted((e for e in sample if e.get("view_count") is not None), key=lambda e: -e["view_count"]):
+            top_v.setdefault(video["channel_id"], video)
+        baseline = {c["id"]: c["median_views"] for c in chans}
         rows.append({
             "name": s, "is_topic": s == topic.lower(),
             "score": round(overall) if overall is not None else None,
@@ -238,24 +264,29 @@ def run_topic(topic, progress=lambda p, m: None, lang="auto", same_lang=True, ex
             "subs_known": S["subs_known"],
             "median_views": int(med_v), "recent_median_views": int(statistics.median([e.get("view_count") or 0 for e in recent])) if recent else None,
             "channels": len(chans), "young": len(young), "young_rising": len(yr),
+            "independent_channels": independent, "independent_rising": independent_rising, "videos_checked": len(views),
             "rpm_range": rpm, "rpm_category": rpm_cat,
             "examples": [{"title": c["title"], "url": c["url"], "avatar": c.get("avatar"), "subs": c.get("subs"),
                           "age_days": c.get("age_days"), "rising_score": c["rising_score"], "median_views": c["median_views"]}
                          for c in sorted(yr or young or chans, key=lambda c: -c["rising_score"])[:3]],
-            "top_videos": [{"id": e["id"], "title": e.get("title"), "views": e.get("view_count"), "channel": e.get("channel")}
-                           for e in top_v],
+            "top_videos": [{"id": e["id"], "title": e.get("title"), "views": e["view_count"], "channel": e.get("channel"),
+                            "multiple": round(e["view_count"] / baseline[e["channel_id"]], 1) if baseline[e["channel_id"]] else None}
+                           for e in list(top_v.values())[:3]],
             "low_data": overall is None, "range": rng, "reliability": reliab,
         })
     if not rows:
         raise RuntimeError("Не удалось собрать данные по теме. Попробуйте другую формулировку.")
-    rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
-    best = rows[0]
-    verdict = (f"Лучшая точка входа — «{best['name']}»: оценка {best['score']}, "
-               f"растущих новичков {best['young_rising']} из {best['channels']}, обычно {insights.fmt_n(best['median_views'])} просмотров на видео.")
-    if best["score"] is None:
-        verdict = "Подниши найдены. Для рейтинга не хватает данных о подписчиках каналов."
+    leaders = rank_subniches(rows)
+    best = next((row for row in rows if row["recommended"]), None)
+    if len(leaders) > 1:
+        verdict = "Подтверждённые варианты с близкими оценками: " + ", ".join(leaders) + "."
+    elif best:
+        verdict = f"Первая для проверки — «{best['name']}»: {best['independent_rising']} разных растущих каналов."
+    else:
+        verdict = "Подниши найдены. Для уверенной рекомендации мало независимых подтверждений."
     progress(100, "Готово")
     return {"type": "topic", "topic": topic, "lang": lang, "generated_at": dt.datetime.now().isoformat(timespec="minutes"),
-            "subniches": rows, "best_score": best["score"], "verdict": verdict, "exclude_words": excl_words,
+            "subniches": rows, "best_score": best["score"] if best else None, "verdict": verdict,
+            "leaders": leaders, "format": video_format, "exclude_words": excl_words,
             "channels_checked": len(analyzed), "region": niche.split_ylang(ylang)[1],
             "region_name": niche.REGION_NAMES.get(niche.split_ylang(ylang)[1], niche.split_ylang(ylang)[1])}

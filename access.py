@@ -193,6 +193,10 @@ def check(key: str, activate=True, count=False):
     h = khash(key)
     if h in _admin_hashes():
         return {"role": "admin", "id": h[:12], "hash": h, "expires_at": None, "hint": hint(key)}
+    return _check_code(h, activate=activate, count=count)
+
+
+def _check_code(h, *, activate=True, count=False):
     now = time.time()
     with _lock, _db() as c:
         r = c.execute("SELECT * FROM codes WHERE hash=?", (h,)).fetchone()
@@ -554,7 +558,10 @@ def fail_stale_jobs(max_age=3 * 3600):
 def list_jobs(code_hash=None, limit=50):
     with _lock, _db() as c:
         if code_hash:
-            rows = c.execute("SELECT * FROM jobs WHERE code_hash=? ORDER BY created_at DESC LIMIT ?", (code_hash, limit))
+            hashes = (code_hash,) if isinstance(code_hash, str) else code_hash
+            marks = ",".join("?" for _ in hashes)
+            rows = c.execute(f"SELECT * FROM jobs WHERE code_hash IN ({marks}) ORDER BY created_at DESC LIMIT ?",
+                             (*hashes, limit))
         else:
             rows = c.execute("""SELECT j.*, c.hint, c.note, substr(c.hash,1,12) AS code_id FROM jobs j
                                 LEFT JOIN codes c ON c.hash=j.code_hash
@@ -605,7 +612,9 @@ def _watch_row(r):
 def list_watches(code_hash=None):
     with _lock, _db() as c:
         if code_hash:
-            rows = c.execute("SELECT * FROM watches WHERE code_hash=? AND active=1 ORDER BY created_at DESC", (code_hash,))
+            hashes = (code_hash,) if isinstance(code_hash, str) else code_hash
+            marks = ",".join("?" for _ in hashes)
+            rows = c.execute(f"SELECT * FROM watches WHERE code_hash IN ({marks}) AND active=1 ORDER BY created_at DESC", hashes)
         else:
             rows = c.execute("""SELECT w.*, c.hint FROM watches w LEFT JOIN codes c ON c.hash=w.code_hash
                                 WHERE w.active=1 ORDER BY w.created_at DESC""")

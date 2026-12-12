@@ -9,7 +9,7 @@ import secrets
 import threading
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import access
+import customer_profile
 import topics
 import watchdiff
 import reportview
@@ -28,6 +29,7 @@ RESULTS.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="YouTube Niche Finder", docs_url=None, redoc_url=None)
 access.init()
+customer_profile.init()
 JOBS = {}
 EXCL_LOCK = threading.Lock()
 SEM = threading.Semaphore(int(os.environ.get("MAX_PARALLEL_JOBS", "2")))
@@ -35,7 +37,7 @@ SEM = threading.Semaphore(int(os.environ.get("MAX_PARALLEL_JOBS", "2")))
 
 # ---------------------------------------------------------------- доступ
 def need(key: Optional[str], admin=False, activate=True):
-    a = access.check(key or "", activate=activate)
+    a = customer_profile.authenticate(key or "", activate=activate)
     if not a:
         raise HTTPException(401, "Ключ недействителен или срок истёк")
     if admin and a["role"] != "admin":
@@ -47,12 +49,45 @@ class Login(BaseModel):
     key: str
 
 
+class ProfileRedeem(BaseModel):
+    token: str = Field(..., min_length=32, max_length=32)
+
+
+@app.post("/api/profile/redeem")
+def profile_redeem(body: ProfileRedeem):
+    session = customer_profile.redeem(body.token)
+    if not session:
+        raise HTTPException(401, "Ссылка на профиль истекла или уже использована. Откройте новую в Telegram.")
+    return {"session": session}
+
+
+def profile_bot():
+    name = bot.cfg()["bot_username"] or bot.status().get("bot_username")
+    if not name:
+        raise HTTPException(503, "Бот ещё не подключён")
+    return name
+
+
+@app.get("/api/profile")
+def profile_entry():
+    return {"url": f"https://t.me/{profile_bot()}?start=profile"}
+
+
+@app.post("/api/profile/link")
+def profile_link(x_key: Optional[str] = Header(None)):
+    a = need(x_key, activate=False)
+    if a["role"] != "user" or a.get("profile") or a.get("source") == "promo":
+        raise HTTPException(400, "Привязка доступна для обычного ключа")
+    name = profile_bot()
+    return {"url": f"https://t.me/{name}?start=p_{customer_profile.claim_link(a['hash'])}"}
+
+
 @app.post("/api/login")
 def login(body: Login, request: Request):
     ip = request.client.host if request.client else "?"
     if access.too_many_fails(ip):
         raise HTTPException(429, "Слишком много неверных попыток. Подождите 10 минут.")
-    a = access.check(body.key, count=True)
+    a = customer_profile.authenticate(body.key, count=True)
     if not a:
         access.add_fail(ip)
         raise HTTPException(401, "Ключ не подошёл или его срок истёк")
@@ -63,7 +98,7 @@ def me_info(a):
     return {"role": a["role"], "expires_at": a["expires_at"], "hint": a["hint"],
             "daily_limit": a.get("daily_limit"), "used_24h": a.get("used_24h", 0),
             "watch_limit": None if a["role"] == "admin" else MAX_WATCHES, "promo": a.get("source") == "promo",
-            "tg": bool(access.tg_link_get(a["hash"]))}
+            "tg": bool(access.tg_link_get(a["hash"])), "profile": bool(a.get("profile"))}
 
 
 @app.get("/api/me")
@@ -83,6 +118,7 @@ class Req(BaseModel):
     strict: bool = True         # строгая похожесть тематики
     exclude: Optional[str] = None  # слова-исключения через запятую
     region: str = "auto"        # страна поиска: auto (по языку ниши) / US / RU / ...
+    video_format: Optional[Literal["long", "shorts"]] = None
 
 
 def check_limit(a, cost):
@@ -177,7 +213,8 @@ def runner_for(kind, run, owner):
         return channel_runner(run, owner)
     if kind == "topic":
         return lambda prog: topics.run_topic(run["topic"], prog, lang=run.get("lang", "auto"), same_lang=run.get("same_lang", True),
-                                             exclude=run.get("exclude"), max_age_days=run.get("max_age_days", 730), region=run.get("region"))
+                                             exclude=run.get("exclude"), max_age_days=run.get("max_age_days", 730), region=run.get("region"),
+                                             video_format=run.get("video_format", "long"))
     if kind == "thumbs":
         import thumbs
         return lambda prog: thumbs.run_thumbs(run["url"], run.get("competitors") or [], run.get("script"), run.get("topic"), prog,
@@ -272,7 +309,7 @@ def channel_runner(p, owner=None):
     return lambda prog: run_analysis(p["url"], p.get("keywords"), p.get("max_channels", 30), p.get("per_query", 25),
                                      p.get("max_age_days", 730), prog, same_lang=p.get("same_lang", True),
                                      strict=p.get("strict", True), lang=p.get("lang", "auto"), exclude=p.get("exclude"),
-                                     region=p.get("region", "auto"),
+                                     region=p.get("region", "auto"), video_format=p.get("video_format"),
                                      remembered=(lambda comp_id: access.excl_list(owner, comp_id)) if owner else None)
 
 
@@ -295,6 +332,7 @@ class TopicReq(BaseModel):
     exclude: Optional[str] = None
     max_age_days: int = Field(730, ge=30, le=3650)
     region: str = "auto"
+    video_format: Literal["long", "shorts"] = "long"
 
 
 @app.post("/api/topic")
@@ -304,7 +342,7 @@ def topic(r: TopicReq, x_key: Optional[str] = Header(None)):
     check_limit(a, cost)
     p = r.model_dump()
     fn = lambda prog: topics.run_topic(r.topic, prog, lang=r.lang, same_lang=r.same_lang, exclude=r.exclude,
-                                       max_age_days=r.max_age_days, region=r.region)
+                                       max_age_days=r.max_age_days, region=r.region, video_format=r.video_format)
     return {"job_id": start_job(a["hash"], "topic", cost, "Тема: " + r.topic, fn, p, run=p)}
 
 
@@ -512,7 +550,7 @@ def watch_add(b: WatchReq, x_key: Optional[str] = Header(None)):
     res = load_result(b.job_id) if re.fullmatch(r"[0-9a-f]{8,32}", b.job_id) else None
     if not res or "competitor" not in res or "niche" not in res:
         raise HTTPException(404, "Следить можно за готовым отчётом по каналу")
-    if a["role"] != "admin" and len(access.list_watches(a["hash"])) >= MAX_WATCHES:
+    if a["role"] != "admin" and len(access.list_watches(customer_profile.owners(a))) >= MAX_WATCHES:
         raise HTTPException(429, f"Можно следить максимум за {MAX_WATCHES} нишами. Уберите одну во вкладке «Радар».")
     p = res.get("params") or {"url": res["competitor"]["url"]}
     if not p.get("url"):
@@ -538,7 +576,7 @@ def radar_add(b: RadarReq, x_key: Optional[str] = Header(None)):
     res = load_result(b.job_id) if re.fullmatch(r"[0-9a-f]{8,32}", b.job_id) else None
     if not res or "competitor" not in res or "niche" not in res:
         raise HTTPException(404, "Радар включается из готового отчёта по нише")
-    mine = radar.list_for(a["hash"])
+    mine = radar.list_for(customer_profile.owners(a))
     if any(r["source_job"] == b.job_id or r["title"] == res["competitor"].get("title") for r in mine):
         raise HTTPException(409, "Радар для этой ниши уже включён — смотрите вкладку «Радар».")
     if a["role"] != "admin" and len(mine) >= radar.MAX_PER_USER:
@@ -557,7 +595,7 @@ def _radar_notify(code_hash, text, button=None):
 
 def _radar_owner(a, rid):
     r = radar.get(rid)
-    if not r or not r["active"] or (a["role"] != "admin" and r["code_hash"] != a["hash"]):
+    if not r or not r["active"] or (a["role"] != "admin" and r["code_hash"] not in customer_profile.owners(a)):
         raise HTTPException(404, "Радар не найден")
     return r
 
@@ -565,7 +603,7 @@ def _radar_owner(a, rid):
 @app.get("/api/radars")
 def radars(x_key: Optional[str] = Header(None)):
     a = need(x_key)
-    rows = radar.list_for(None if a["role"] == "admin" else a["hash"])
+    rows = radar.list_for(None if a["role"] == "admin" else customer_profile.owners(a))
     return {"radars": [radar.view(r["id"]) for r in rows], "limit": None if a["role"] == "admin" else radar.MAX_PER_USER,
             "every_h": radar.EVERY_H}
 
@@ -594,7 +632,7 @@ threading.Thread(target=radar.scheduler, args=(_radar_notify,), daemon=True).sta
 @app.get("/api/watches")
 def watches(x_key: Optional[str] = Header(None)):
     a = need(x_key, activate=False)
-    rows = access.list_watches(None if a["role"] == "admin" else a["hash"])
+    rows = access.list_watches(None if a["role"] == "admin" else customer_profile.owners(a))
     for w in rows:
         w["running"] = bool(w.get("running_job") and JOBS.get(w["running_job"], {}).get("status") == "running")
     return {"watches": rows, "limit": None if a["role"] == "admin" else MAX_WATCHES}
@@ -602,7 +640,7 @@ def watches(x_key: Optional[str] = Header(None)):
 
 def _watch_owner_ok(a, wid):
     w = access.get_watch(wid)
-    if not w or (a["role"] != "admin" and w["code_hash"] != a["hash"]):
+    if not w or (a["role"] != "admin" and w["code_hash"] not in customer_profile.owners(a)):
         raise HTTPException(404, "Ниша не найдена")
     return w
 
@@ -660,7 +698,7 @@ def watch_scheduler():
     while True:
         try:
             for w in access.due_watches():
-                if not access.hash_valid(w["code_hash"]):
+                if not customer_profile.can_refresh(w["code_hash"]):
                     continue
                 jid = run_watch(w)
                 while JOBS.get(jid, {}).get("status") == "running":
@@ -727,7 +765,7 @@ def exclude_channel(jid: str, b: Exclude, x_key: Optional[str] = Header(None)):
     a = need(x_key, activate=False)
     if not re.fullmatch(r"[0-9a-f]{8,32}", jid):
         raise HTTPException(404, "Отчёт не найден")
-    if a["role"] != "admin" and access.job_owner(jid) != a["hash"]:
+    if a["role"] != "admin" and access.job_owner(jid) not in customer_profile.owners(a):
         raise HTTPException(403, "Исключать каналы может только автор отчёта")
     f = RESULTS / f"{jid}.json"
     if not f.exists():
@@ -759,7 +797,7 @@ NEIGH = {}
 def _load_result(jid, a):
     if not re.fullmatch(r"[0-9a-f]{8,32}", jid):
         raise HTTPException(404, "Отчёт не найден")
-    if a["role"] != "admin" and access.job_owner(jid) != a["hash"]:
+    if a["role"] != "admin" and access.job_owner(jid) not in customer_profile.owners(a):
         raise HTTPException(403, "Это не ваш отчёт")
     f = RESULTS / f"{jid}.json"
     if not f.exists():
@@ -1042,7 +1080,7 @@ def niche_excl_forget(b: Forget, x_key: Optional[str] = Header(None)):
 @app.get("/api/history")
 def history(x_key: Optional[str] = Header(None)):
     a = need(x_key, activate=False)
-    return access.list_jobs(None, 1000) if a["role"] == "admin" else access.list_jobs(a["hash"], 100)
+    return access.list_jobs(None, 1000) if a["role"] == "admin" else access.list_jobs(customer_profile.owners(a), 100)
 
 
 # ---------------------------------------------------------------- админ

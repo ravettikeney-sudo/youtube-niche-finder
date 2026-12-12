@@ -18,7 +18,7 @@ $$('[data-ui-lang]').forEach(link => link.addEventListener('click', () => {
   const id = studio ? null : S.job || S.pendingJob || new URLSearchParams(location.search).get('job');
   const target = new URL(link.getAttribute('href'), location.origin);
   target.search = /^[0-9a-f]{12}$/.test(id || '') ? '?job=' + id : '';
-  link.href = target.pathname + target.search + (studio ? '#studio' : '');
+  link.href = target.pathname + target.search + (studio ? '#studio' : S.screen === 'demo' ? '#demo' : '');
 }));
 const KEY_SLOT = ADMIN_PAGE ? 'nf_admin_key' : 'nf_key';
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -55,10 +55,10 @@ function countUp(el, to, ms = 1200) {
 
 /* ---------- API */
 async function api(path, opts = {}) {
-  if (!S.key && !ADMIN_PAGE && !['/api/login', '/api/plans', '/api/promo', '/api/promo/claim', '/api/hit'].includes(path)) { openGate(); throw new Error('auth') }
+  if (!S.key && !ADMIN_PAGE && !['/api/login', '/api/plans', '/api/promo', '/api/promo/claim', '/api/hit', '/api/profile', '/api/profile/redeem'].includes(path)) { openGate(); throw new Error('auth') }
   const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Key': S.key || '', ...(opts.headers || {}) } });
   let body = null; try { body = await r.json() } catch {}
-  if (r.status === 401 && path !== '/api/login') { logout(ui("Срок ключа истёк или ключ отозван. Введите новый ключ.", "Your access key has expired or been revoked. Enter a new key.")); throw new Error('auth') }
+  if (r.status === 401 && !['/api/login', '/api/profile/redeem'].includes(path)) { logout(ui("Срок ключа истёк или ключ отозван. Введите новый ключ.", "Your access key has expired or been revoked. Enter a new key.")); throw new Error('auth') }
   if (!r.ok) throw new Error(body?.detail || `Ошибка ${r.status}`);
   return body
 }
@@ -94,12 +94,17 @@ function enterApp() {
   S.guest = false; document.body.classList.remove('guest'); document.body.classList.add('member');
   const b = $('#whoBadge');
   if (S.me.role === 'admin') { b.textContent = 'Админ'; b.title = 'Администратор, доступ бессрочный'; b.className = 'badge admin'; $$('.admin-only').forEach(x => x.classList.remove('hidden')) }
-  else { tickBadge(); clearInterval(S.tick); S.tick = setInterval(tickBadge, 60000); $$('.admin-only').forEach(x => x.classList.add('hidden')) }
+  else { tickBadge(); clearInterval(S.tick); S.tick = setInterval(() => {
+    if (S.me?.profile && S.me.expires_at && S.me.expires_at * 1000 <= Date.now())
+      refreshMe().then(() => { if (S.me) tickBadge() });
+    else if (S.me) tickBadge();
+  }, 60000); $$('.admin-only').forEach(x => x.classList.add('hidden')) }
   renderPromo(); renderTg()
 }
 function tickBadge() {
   if (!S.me.expires_at) { $('#whoBadge').textContent = ui("Доступ бессрочный", "Lifetime access"); $('#whoBadge').className = 'badge'; return }
   const left = (S.me.expires_at || 0) - Date.now() / 1000, b = $('#whoBadge');
+  if (left <= 0 && S.me.profile) { b.textContent = ui('Проверяем продление', 'Checking access'); return }
   if (left <= 0) return logout(ui("Срок вашего ключа истёк. Продлите доступ — выберите тариф или введите новый ключ.", "Your access key has expired. Choose a plan or enter a new key."));
   const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600), m = Math.floor(left % 3600 / 60);
   b.textContent = UI_LANG === 'en'
@@ -268,6 +273,7 @@ async function renderGatePlans() {
 /* ---------- лимит анализов */
 function updateLimit(me) {
   if (me) S.me = Object.assign(S.me || {}, me);
+  updateSearchCost();
   const m = S.me, b = $('#limitBadge'), h = $('#limitHint');
   if (!m || m.role === 'admin' || !m.daily_limit) { b.classList.add('hidden'); h.textContent = ''; return }
   const left = Math.max(0, m.daily_limit - (m.used_24h || 0));
@@ -296,7 +302,8 @@ function reportAddress(view) {
   if (S.job) url.searchParams.set('job', S.job);
   else if (!S.pendingJob) url.searchParams.delete('job');
   if (studio) url.hash = 'studio';
-  else if (url.hash === '#studio') url.hash = '';
+  else if (view === 'demo') url.hash = 'demo';
+  else if (['#studio', '#demo'].includes(url.hash)) url.hash = '';
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
@@ -382,6 +389,7 @@ function show(v) {
   $$('nav.tabs button').forEach(b => b.dataset.go === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (v === 'pricing') renderPricing();
   if (v === 'history') loadHistory();
+  if (v === 'demo') loadDemo();
   if (v === 'admin') loadAdmin();
   if (v === 'watch') { loadWatches(); loadRadars() }
   if (v === 'video' || v === 'fresh') loadScriptSources();
@@ -394,12 +402,28 @@ $$('[data-go]').forEach(b => b.onclick = e => { e.preventDefault(); show(b.datas
 
 /* ---------- анализ */
 S.mode = 'channel';
+function updateSearchCost() {
+  const topic = S.mode === 'topic' && !S.me?.promo;
+  $('#searchCost').textContent = topic ? ui('3 анализа', '3 analyses') : ui('1 анализ', '1 analysis');
+}
+updateSearchCost();
 function setMode(m) {
   S.mode = m;
   $$('#modeSeg [data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
   const t = m === 'topic';
   $('#url').classList.toggle('hidden', t); $('#url').required = !t;
   $('#topicInput').classList.toggle('hidden', !t); $('#topicInput').required = t;
+  $('#topicFilters').classList.toggle('hidden', !t);
+  if (t) {
+    $('#topicLangSlot').append($('#langOption'));
+    $('#topicRegionSlot').append($('#regionOption'));
+  } else {
+    $('details.opts .checks').before($('#langOption'), $('#regionOption'));
+  }
+  $('#lang').options[0].textContent = t ? ui('По запросу (авто)', 'Match search query (auto)')
+    : ui('Как у конкурента (авто)', 'Match competitor (auto)');
+  S.deepFormat = null;
+  updateSearchCost();
   $('#heroTitle').innerHTML = t
     ? ui('Найдите <span class="grad">нишу</span> по теме', 'Find a <span class="grad">niche</span> by topic')
     : ui('Найдите <span class="grad">нишу</span> по каналу конкурента', 'Find a <span class="grad">niche</span> from a competitor channel');
@@ -428,10 +452,11 @@ $('#searchForm').onsubmit = async e => {
     }
     if (S.mode === 'topic') {
       return submitReport('analyze', '/api/topic', { topic: $('#topicInput').value.trim(),
-        lang: $('#lang').value, region: $('#region').value, same_lang: $('#sameLang').checked, exclude: $('#excl').value.trim() || null, max_age_days: +$('#age').value || 730 });
+        lang: $('#lang').value, region: $('#region').value, video_format: $('#topicFormat').value,
+        same_lang: $('#sameLang').checked, exclude: $('#excl').value.trim() || null, max_age_days: +$('#age').value || 730 });
     }
     return submitReport('analyze', '/api/analyze', {
-      url: $('#url').value.trim(), keywords: $('#kw').value.trim() || null,
+      url: $('#url').value.trim(), keywords: $('#kw').value.trim() || null, video_format: S.deepFormat,
       max_channels: +$('#mc').value || 30, per_query: +$('#pq').value || 25, max_age_days: +$('#age').value || 730,
       exclude: $('#excl').value.trim() || null, lang: $('#lang').value, region: $('#region').value, same_lang: $('#sameLang').checked, strict: $('#strict').checked });
   } catch (x) { finishReport('analyze', x.message === 'auth' ? '' : x.message) }
@@ -926,7 +951,8 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-expo
 async function loadHistory() {
   const admin = S.me.role === 'admin';
   S.hist = await api('/api/history');
-  $('#histLead').textContent = admin ? 'Вы администратор: здесь анализы всех ключей. Коллеги видят только свои. Нажмите на название, чтобы открыть отчёт.' : 'Ваши прошлые отчёты. Нажмите, чтобы открыть.';
+  $('#profileLink').classList.toggle('hidden', admin || S.me.profile || S.me.promo);
+  $('#histLead').textContent = admin ? 'Вы администратор: здесь анализы всех ключей. Коллеги видят только свои. Нажмите на название, чтобы открыть отчёт.' : S.me.profile ? ui('Отчёты всех ваших покупок, включая предыдущие ключи.', 'Reports from all your purchases, including older keys.') : ui('Ваши прошлые отчёты. Нажмите, чтобы открыть.', 'Your previous reports. Select one to open.');
   $('#histFilters').classList.toggle('hidden', !admin);
   const H = S.hist, kc = k => H.filter(r => (r.kind || 'channel') === k).length, day = Date.now() / 1000 - 86400;
   $('#histChips').innerHTML = chip(H.length, 'отчётов') + chip(kc('channel'), 'по каналам', 'c-blue') + chip(kc('topic'), 'по темам', 'c-violet') + chip(kc('thumbs'), 'превью', 'c-pink') + chip(H.filter(r => r.created_at > day).length, 'за сутки', 'c-green');
@@ -1439,27 +1465,87 @@ async function openCompare(ids) {
 }
 
 /* ---------- результат поиска по теме */
+function topicVerdict(d) {
+  if (UI_LANG !== 'en' || !Array.isArray(d.leaders)) return d.verdict;
+  if (d.leaders.length > 1) return 'Comparable opportunities: ' + d.leaders.join(', ') + '.';
+  if (d.leaders.length === 1) return 'First to investigate: ' + d.leaders[0] + '.';
+  return 'The evidence is too limited for a confident recommendation.';
+}
+function topicMeta(d) {
+  const format = d.format === 'shorts' ? 'Shorts' : d.format === 'long' ? ui('длинные видео', 'long-form videos') : '';
+  const date = new Date(d.generated_at).toLocaleDateString(UI_LANG, { dateStyle: 'medium' });
+  return [ui(`Каналов проверено: ${d.channels_checked}`, `Channels checked: ${d.channels_checked}`), d.lang, d.region || d.region_name, format, date].filter(Boolean).join(' · ');
+}
+function topicBadge(s, d) {
+  if (s.is_topic) return ['grey', ui('Вся тема', 'Full topic')];
+  if (d.leaders?.length > 1 && d.leaders.includes(s.name)) return ['hi', ui('Близкие лидеры', 'Comparable opportunity')];
+  if (s.recommended) return ['hi', ui('Стоит проверить', 'Worth investigating')];
+  if (s.low_data || s.reliability === 'низкая') return ['lo', ui('Проверить вручную', 'Review manually')];
+  return ['grey', ui('Соберите больше примеров', 'Look for more examples')];
+}
+function topicEvidence(s) {
+  const range = s.range ? ui(`Диапазон ${s.range.join('–')}`, `Range ${s.range.join('–')}`) : '';
+  const rising = s.independent_rising ?? s.young_rising;
+  return [range, ui(`Растущих: ${rising}`, `Growing: ${rising}`)].filter(Boolean).join(' · ');
+}
+function renderTopicCards(d, list, shortlist, demo = false) {
+  shortlist.innerHTML = d.subniches.filter(s => !s.is_topic && s.score != null).slice(0, 3).map(s => {
+    const [tone, label] = topicBadge(s, d);
+    return `<article class="panel"><b>${esc(s.name)}</b><small>${esc(topicEvidence(s))}</small>
+      <small class="pill ${tone}">${label}</small></article>`;
+  }).join('');
+  list.innerHTML = d.subniches.map((s, i) => {
+    const [tone, label] = topicBadge(s, d);
+    const size = ui(`Каналов: ${s.channels}`, `Channels: ${s.channels}`)
+      + (s.videos_checked == null ? '' : ui(` · Роликов: ${s.videos_checked}`, ` · Videos: ${s.videos_checked}`));
+    return `<article class="panel sub">
+      <div class="sub-h">${miniRing(s.score)}
+        <div><h3>${esc(s.name)} <span class="pill ${tone}">${label}</span></h3>
+          <small class="hint">${esc(topicEvidence(s))} · ${esc(size)}</small></div>
+        ${!demo && s.examples.length ? `<button class="btn sm" data-deep="${i}">${ui('Подробный анализ', 'Detailed analysis')}</button>` : ''}</div>
+      <div class="sub-m">
+        ${[[ui('Спрос', 'Demand'), s.scores.demand], [ui('Конкуренция', 'Competition'), s.scores.competition, true],
+           [ui('Окно входа', 'Entry opportunity'), s.scores.entry_window]].map(([t, v, inv]) =>
+          `<div><small>${t}</small><div class="track"><div class="fill" style="width:${v ?? 0}%;background:${toneColor(inv ? 100 - (v ?? 0) : (v ?? 0))}"></div></div><b>${v ?? '—'}</b></div>`).join('')}
+        <div><small>${ui('Обычно просмотров', 'Typical views')}</small><b>${fmt(s.median_views)}</b></div>
+        ${s.recent_median_views != null ? `<div><small>${ui('Медиана видео за год', 'Median for videos from the past year')}</small><b>${fmt(s.recent_median_views)}</b></div>` : ''}
+      </div>
+      ${s.examples.length ? `<div class="sub-ex">${s.examples.map(c =>
+        `<a href="${esc(c.url)}" target="_blank" rel="noopener">${avatar(c, 'ava-s')}<span><b>${esc(c.title)}</b>
+          <small>${fmt(c.subs)} ${ui('подп.', 'subs')} · ${fmt(c.median_views)} ${ui('обычно просмотров', 'typical views')}</small></span></a>`).join('')}</div>` : ''}
+      ${s.top_videos.length ? `<h4>${ui('Примеры роликов', 'Video examples')}</h4><ul class="sub-evidence">${s.top_videos.map(v =>
+        `<li><a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a>
+          <small> · ${fmt(v.views)} ${ui('просмотров', 'views')}${v.multiple != null ? ` · ×${fmt(v.multiple)} ${ui('к обычным просмотрам канала', 'typical channel views')}` : ''}</small></li>`).join('')}</ul>` : ''}
+    </article>`;
+  }).join('');
+}
 function renderTopic(d) {
   S.topic = d; $('#topicResult').classList.remove('hidden'); $('#result').classList.add('hidden');
   if (!$('#topicInput').value) $('#topicInput').value = d.topic;
-  $('#tTitle').textContent = `Ниши в теме «${d.topic}»`;
-  $('#tVerdict').textContent = d.verdict;
-  $('#tMeta').textContent = `Язык — ${(LANGS[d.lang] || d.lang)}${d.region_name ? `, поиск как из страны «${d.region_name}»` : ''}. Проверено ${d.channels_checked} каналов в ${d.subniches.length} поднишах. Отчёт от ${new Date(d.generated_at).toLocaleString(UI_LANG, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`;
-  $('#subList').innerHTML = d.subniches.map((s, i) => `<article class="panel sub">
-      <div class="sub-h">${miniRing(s.score)}
-        <div><h3>${i + 1}. ${esc(s.name)}${s.is_topic ? ' <span class="pill grey">${ui("вся тема", "Full topic")}</span>' : ''}${s.low_data ? ' <span class="pill grey">${ui("мало данных", "Limited data")}</span>' : ''}${s.reliability ? ` <span class="pill ${{ 'высокая': 'hi', 'средняя': 'mid', 'низкая': 'lo' }[s.reliability]}" title="Насколько можно доверять оценке: зависит от числа каналов и устойчивости оценки">надёжность ${s.reliability}</span>` : ''}</h3>
-        <small class="hint">${s.range ? `оценка обычно ${s.range[0]}–${s.range[1]} · ` : ''}${s.channels} каналов · молодых ${s.young} · растущих новичков ${s.young_rising}${s.subs_known != null ? ui(` · подписчики известны у ${s.subs_known} из ${s.channels}`, ` · subscriber counts for ${s.subs_known} of ${s.channels}`) : ''} · ${esc(s.rpm_category)} ~$${s.rpm_range[0]}–${s.rpm_range[1]} за 1000</small></div>
-        <button class="btn sm" data-deep="${i}">${ui("Подробный анализ", "Detailed analysis")}</button></div>
-      <div class="sub-m">
-        ${[[ui("Спрос", "Demand"), s.scores.demand], [ui("Конкуренция", "Competition"), s.scores.competition, true], [ui("Окно входа", "Entry opportunity"), s.scores.entry_window]].map(([t, v, inv]) =>
-          `<div><small>${t}</small><div class="track"><div class="fill" style="width:${v ?? 0}%;background:${toneColor(inv ? 100 - (v ?? 0) : (v ?? 0))}"></div></div><b>${v ?? "—"}</b></div>`).join('')}
-        <div><small>${ui("Обычно просмотров", "Typical views")}</small><b>${fmt(s.median_views)}</b>${s.recent_median_views != null ? `<small>за год: ${fmt(s.recent_median_views)}</small>` : ''}</div>
-      </div>
-      ${s.examples.length ? `<div class="sub-ex">${s.examples.map(c => `<a href="${esc(c.url)}" target="_blank" rel="noopener">${avatar(c, 'ava-s')}<span><b>${esc(c.title)}</b><small>${fmt(c.subs)} подп. · ${ageTxt(c.age_days)} · обычно ${fmt(c.median_views)}</small></span></a>`).join('')}</div>` : ''}
-      ${s.top_videos.length ? `<p class="hint" style="margin:10px 0 0">Топ видео: ${s.top_videos.map(v => `<a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">${esc((v.title || '').slice(0, 70))}</a> (${fmt(v.views)})`).join(' · ')}</p>` : ''}
-    </article>`).join('');
+  $('#tTitle').textContent = ui(`Ниши в теме «${d.topic}»`, `Subniches in “${d.topic}”`);
+  $('#tVerdict').textContent = topicVerdict(d);
+  $('#tMeta').textContent = topicMeta(d);
+  renderTopicCards(d, $('#subList'), $('#topicShortlist'));
   reportTop($('#topicResult'), $('#briefT'), d.brief, d.generated_at);
   $('#topicResult').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+}
+let demoReport;
+async function loadDemo() {
+  const status = $('#demoStatus');
+  try {
+    if (!demoReport) {
+      const response = await fetch('/static/examples/megaprojects.json');
+      if (!response.ok) throw new Error();
+      demoReport = await response.json();
+    }
+    const d = demoReport;
+    $('#demoTitle').textContent = ui(`Тема: ${d.topic}`, `Topic: ${d.topic}`);
+    status.textContent = topicVerdict(d);
+    $('#demoMeta').textContent = topicMeta(d);
+    renderTopicCards(d, $('#demoRows'), $('#demoShortlist'), true);
+  } catch {
+    status.textContent = ui('Пример пока недоступен. Попробуйте открыть его ещё раз.', 'The sample is unavailable. Try opening it again.');
+  }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-deep]'); if (!b || !S.topic) return;
@@ -1467,6 +1553,7 @@ document.addEventListener('click', e => {
   const ex = s.examples[0];
   if (!ex) { toast('В этой поднише нет подходящего канала-примера. Попробуйте другую.'); return }
   setMode('channel');
+  S.deepFormat = S.topic.format || null;
   $('#url').value = s.examples.slice(0, 2).map(c => c.url).join(' ');
   $('#kw').value = s.is_topic ? '' : s.name; optsBadge();
   $('details.opts').open = true;
@@ -1724,9 +1811,39 @@ function optsBadge() {
 $('details.opts').addEventListener('input', optsBadge); $('details.opts').addEventListener('change', optsBadge);
 $('#optsReset').onclick = () => { Object.entries(OPT_DEF).forEach(([id, v]) => $('#' + id).value = v); $('#sameLang').checked = $('#strict').checked = true; optsBadge(); toast('Настройки сброшены') };
 
+$$('[data-profile]').forEach(button => button.addEventListener('click', async () => {
+  button.disabled = true;
+  try {
+    const link = button.dataset.profile === 'link';
+    const { url } = await api(link ? '/api/profile/link' : '/api/profile', link ? { method: 'POST' } : {});
+    location.assign(url);
+  } catch (error) { toast(error.message) }
+  finally { button.disabled = false }
+}));
+
+async function openProfileFromHash() {
+  const token = !ADMIN_PAGE && location.hash.startsWith('#profile=') ? location.hash.slice(9) : '';
+  if (!token) return false;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const { session } = await api('/api/profile/redeem', { method: 'POST', body: JSON.stringify({ token }) });
+    if (S.key) logout();
+    await login(session, true);
+    show('history');
+  } catch {
+    const message = ui('Вход не удался. Проверьте доступ и запросите новую ссылку в Telegram.',
+                       'Check that your access is active and request a new sign-in link in Telegram.');
+    if (S.key) toast(message);
+    else enterGuest(message);
+  }
+  return true;
+}
+
 /* ---------- старт */
 S.startHash = location.hash;
+window.addEventListener('hashchange', openProfileFromHash);
 (async function init() {
+  if (await openProfileFromHash()) return;
   const p = new URLSearchParams(location.search);
   const urlKey = p.get('key'), job = p.get('job');
   if (urlKey) history.replaceState(null, '', job ? '?job=' + job : location.pathname);
@@ -1734,6 +1851,7 @@ S.startHash = location.hash;
   const key = urlKey || store.get(KEY_SLOT);
   if (location.hash === '#pricing' && !ADMIN_PAGE) history.replaceState(null, '', location.pathname + location.search);
   const openLanding = () => {
+    if (!ADMIN_PAGE && S.startHash === '#demo') { show('demo'); return }
     if (!ADMIN_PAGE && S.startHash === '#studio') { setVMode('studio'); show('video'); return }
     if (location.hash === '' && /pricing/.test(S.startHash || '')) show('pricing');
     if (job) openReport(job);
@@ -1741,7 +1859,7 @@ S.startHash = location.hash;
   if (!key) { if (ADMIN_PAGE) return logout(); enterGuest(); openLanding(); return }
   try { await login(key, !urlKey) } catch (x) {
     if (x.message !== 'auth') { if (ADMIN_PAGE) logout(x.message); else { store.set(KEY_SLOT, null); S.key = null; enterGuest(urlKey ? 'Ключ из ссылки не подошёл или его срок истёк.' : 'Срок ключа истёк. Продлите доступ или введите новый ключ.') } }
-    if (!ADMIN_PAGE && S.startHash === '#studio') openLanding();
+    if (!ADMIN_PAGE && ['#studio', '#demo'].includes(S.startHash)) openLanding();
     return
   }
   openLanding();

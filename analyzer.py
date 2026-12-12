@@ -712,7 +712,7 @@ def excl_matcher(words):
 
 def run_analysis(url, keywords=None, max_channels=30, per_query=25, max_age_days=730,
                  progress=lambda p, m: None, same_lang=True, strict=True, lang=None, exclude=None, region=None,
-                 remembered=None):
+                 remembered=None, video_format=None):
     progress(3, "Определяю канал конкурента…")
     inputs = split_inputs(url)
     base = resolve_channel_base(inputs[0])
@@ -746,7 +746,7 @@ def run_analysis(url, keywords=None, max_channels=30, per_query=25, max_age_days
     ylang = niche.ylang_for(comp_lang, region)
 
     progress(8, "Загружаю видео конкурента…")
-    comp = analyze_channel(base, limit=60, deep=True, lang=ylang)
+    comp = analyze_channel(base, limit=60, deep=True, lang=ylang, only=video_format)
     if not comp:
         raise explain_missing(base)
     if not comp["videos"]:
@@ -757,7 +757,7 @@ def run_analysis(url, keywords=None, max_channels=30, per_query=25, max_age_days
         # язык дорожки видео конкурента точнее, чем язык по названиям — перезапускаем с ним
         comp_lang = comp["audio_lang"]
         ylang = niche.ylang_for(comp_lang, region)
-        comp = analyze_channel(base, limit=60, deep=True, lang=ylang) or comp
+        comp = analyze_channel(base, limit=60, deep=True, lang=ylang, only=video_format) or comp
     comp["lang"] = comp_lang
     comp_script = "cyr" if comp_lang in ("ru", "uk") else "lat" if comp_lang in insights.LATIN_HINTS or comp_lang == "en" else "other"
 
@@ -766,7 +766,7 @@ def run_analysis(url, keywords=None, max_channels=30, per_query=25, max_age_days
     if extra_bases:
         progress(10, f"Загружаю ещё {len(extra_bases)} канала-примера…")
         with ThreadPoolExecutor(WORKERS) as ex:
-            examples = [x for x in ex.map(lambda b: analyze_channel(b, 60, False, ylang), extra_bases) if x and x["videos"]]
+            examples = [x for x in ex.map(lambda b: analyze_channel(b, 60, False, ylang, only=video_format), extra_bases) if x and x["videos"]]
     prof_titles = list(comp["titles"])
     prof_ctags = list(comp.get("channel_tags") or [])
     for x in examples:

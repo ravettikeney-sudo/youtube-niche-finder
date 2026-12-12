@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/app.css?v=65">
+<link rel="stylesheet" href="/static/app.css?v=66">
 </head>
 <body>
 
@@ -88,6 +88,16 @@
       <input id="topicInput" class="hidden" type="text" placeholder="Тема, например: кулинария, инвестиции, ремонт квартир" aria-label="Тема для поиска ниш">
       <button class="btn" id="goBtn">Найти нишу</button>
     </form>
+    <div class="niche-actions">
+      <a class="btn quiet sm" href="#demo" data-go="demo">Смотреть пример отчёта</a>
+      <span id="searchCost" class="hint" title="Сколько анализов спишется">1 анализ</span>
+    </div>
+    <div class="topic-filters hidden" id="topicFilters">
+      <div><label class="lbl" for="topicFormat">Формат видео</label><select class="field" id="topicFormat">
+        <option value="long">Длинные видео</option><option value="shorts">Shorts</option>
+      </select></div>
+      <div id="topicLangSlot"></div><div id="topicRegionSlot"></div>
+    </div>
     <p class="hint" id="limitHint"></p>
     <button type="button" class="mol-cta" data-go="mol">
       <span class="mol-cta-ico" aria-hidden="true">🧬</span>
@@ -107,13 +117,13 @@
         <div><label class="lbl" for="mc">Каналов проверить</label><input class="field" id="mc" type="number" value="30" min="5" max="80"><div class="hint">Больше — точнее, но дольше</div></div>
         <div><label class="lbl" for="pq">Видео на запрос</label><input class="field" id="pq" type="number" value="25" min="10" max="60"></div>
         <div><label class="lbl" for="age">Молодой канал — до, дней</label><input class="field" id="age" type="number" value="730" min="30" max="3650"></div>
-        <div><label class="lbl" for="lang">Язык ниши</label>
+        <div id="langOption"><label class="lbl" for="lang">Язык ниши</label>
           <select class="field" id="lang">
             <option value="auto">Как у конкурента (авто)</option><option value="ru">Русский</option><option value="en">Английский</option>
             <option value="uk">Украинский</option><option value="es">Испанский</option><option value="pt">Португальский</option>
             <option value="de">Немецкий</option><option value="fr">Французский</option><option value="tr">Турецкий</option>
           </select><div class="hint">Поменяйте, если язык определился неверно</div></div>
-        <div><label class="lbl" for="region">Страна поиска</label>
+        <div id="regionOption"><label class="lbl" for="region">Страна поиска</label>
           <select class="field" id="region">
             <option value="auto">По языку ниши (авто)</option><option value="RU">Россия</option><option value="US">США</option>
             <option value="GB">Великобритания</option><option value="CA">Канада</option><option value="AU">Австралия</option><option value="IN">Индия</option>
@@ -294,11 +304,29 @@
       <div class="panel topic-head"><div><h2 id="tTitle"></h2><p class="verdict" id="tVerdict"></p><p class="hint" id="tMeta"></p></div>
         <div class="dl-row"><button class="btn chat-dl" data-export><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg> Скачать для чата</button><span class="hint" style="margin:0">Файл со всеми данными — загрузите его в ChatGPT или Claude</span></div></div>
     </div>
-    <div class="sec" id="subList0" data-nav="Поднишы">
-      <h2>Поднишы по оценке</h2>
-      <p class="lead">Чем выше оценка, тем легче зайти: есть спрос, мало гигантов и растут новички. Нажмите «Подробный анализ», чтобы получить полный отчёт по поднише.</p>
+    <div class="sec" id="subList0" data-nav="Рейтинг подниш">
+      <h2>Рейтинг подниш</h2>
+      <p class="lead">Сравнивайте диапазоны оценки и число растущих каналов. При малой выборке проверьте ролики вручную.</p>
+      <div id="topicShortlist" class="topic-shortlist"></div>
       <div class="subs" id="subList"></div>
     </div>
+  </div>
+</section>
+
+<section id="v-demo" class="view hidden">
+  <div class="page-hero ph-blue">
+    <div class="ph-text">
+      <h1>Пример отчёта</h1>
+      <p>Открытый пример на реальных данных YouTube. Цифры сохранены на дату отчёта.</p>
+      <button class="btn" data-go="analyze">Проверить свою нишу</button>
+    </div>
+  </div>
+  <div class="sec">
+    <h2 id="demoTitle"></h2>
+    <p id="demoStatus" class="lead" role="status">Загружаю пример…</p>
+    <p id="demoMeta" class="hint"></p>
+    <div id="demoShortlist" class="topic-shortlist"></div>
+    <div id="demoRows" class="subs"></div>
   </div>
 </section>
 
@@ -335,6 +363,7 @@
   <div class="page-hero ph-blue">
     <div class="ph-text"><span class="ph-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span class="ph-eyebrow">Все отчёты в одном месте</span>
       <h1>История анализов</h1><p id="histLead">Ваши прошлые отчёты. Нажмите, чтобы открыть.</p><div class="ph-chips" id="histChips"></div>
+      <button type="button" class="btn quiet sm hidden" id="profileLink" data-profile="link">Привязать этот ключ к Telegram</button>
       <div class="tg-note on-hero"><button type="button" class="tg-btn" data-tglink><span class="tg-ico">✈</span><span class="tg-txt">Уведомления в Telegram</span></button></div></div>
     <div class="ph-deco" aria-hidden="true"></div>
   </div>
@@ -859,6 +888,8 @@
       <button class="btn">Войти</button>
       <div class="err" id="gateErr" role="alert"></div>
       <small class="hint">Срок ключа начинается с первого входа.</small>
+      <button type="button" class="btn quiet sm" data-profile="entry">Войти через Telegram</button>
+      <a class="btn quiet sm" href="#demo" data-go="demo" data-gclose>Смотреть пример отчёта</a>
     </form>
     <div class="gate-buy"><h4>Купить доступ</h4><label class="agree"><input type="checkbox" class="agree-cb"> <span>Я принимаю <a href="/terms" target="_blank">пользовательское соглашение</a> и даю согласие на обработку данных по <a href="/privacy" target="_blank">политике конфиденциальности</a></span></label><div id="gatePlans"></div><button class="btn buy-btn" data-go="pricing" data-gclose>Все тарифы</button></div>
   </div>
@@ -867,7 +898,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/app.js?v=61"></script>
+<script src="/static/app.js?v=63"></script>
 <script src="/static/studio.js?v=1"></script>
 <script src="/static/scene.js?v=3" defer></script>
 </body>
