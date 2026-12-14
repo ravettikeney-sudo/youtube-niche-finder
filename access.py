@@ -28,6 +28,7 @@ ADMIN_HASH_FILE = ROOT / "access" / "admin.sha256"
 UNLIMITED = 0  # days = 0 — бессрочный ключ обычного пользователя
 DEFAULT_LIMIT = int(os.environ.get("DEFAULT_DAILY_LIMIT", "10"))  # анализов в сутки для ключей со сроком
 DAY = 86400
+TOP_NICHE_JOB = "top_niches"
 
 
 def default_limit(days):
@@ -161,6 +162,7 @@ def init():
             c.execute("ALTER TABLE jobs ADD COLUMN run TEXT")
         if "resumed" not in jcols:
             c.execute("ALTER TABLE jobs ADD COLUMN resumed INTEGER DEFAULT 0")
+        c.execute("CREATE INDEX IF NOT EXISTS jobs_code_kind_date ON jobs(code_hash, kind, created_at)")
         c.execute("""CREATE TABLE IF NOT EXISTS watches(
             id TEXT PRIMARY KEY, code_hash TEXT, url TEXT, params TEXT, title TEXT,
             created_at REAL, every_days REAL DEFAULT 7, next_at REAL, last_job TEXT, prev_job TEXT,
@@ -512,6 +514,61 @@ def excl_list(code_hash, comp_id):
 def kv_set(k, v):
     with _lock, _db() as c:
         c.execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?,?)", (k, json.dumps(v)))
+
+
+def top_niche_limit(days):
+    """Отдельный лимит за срок платного доступа."""
+    if not days or days <= 0:
+        return 0
+    if days >= 30:
+        return 9
+    if days >= 10:
+        return 3
+    return 1
+
+
+def _top_niche_term(c, owner, now):
+    row = c.execute("SELECT days, activated_at, revoked, source FROM codes WHERE hash=?", (owner,)).fetchone()
+    if not row or row["revoked"] or row["source"] == "promo" or row["activated_at"] is None:
+        return 0, now
+    expires = _exp(row["activated_at"], row["days"])
+    limit = top_niche_limit(row["days"]) if expires and now <= expires else 0
+    return limit, row["activated_at"]
+
+
+def _top_niche_used(c, owner, since):
+    return c.execute("""SELECT COUNT(*) FROM jobs
+        WHERE code_hash=? AND kind=? AND created_at>=? AND status IN ('running','done')""",
+        (owner, TOP_NICHE_JOB, since)).fetchone()[0]
+
+
+def top_niche_quota(owner, admin=False):
+    if admin:
+        return {"limit": None, "remaining": None}
+    with _lock, _db() as c:
+        limit, since = _top_niche_term(c, owner, time.time())
+        return {"limit": limit, "remaining": max(0, limit - _top_niche_used(c, owner, since)) if limit else 0}
+
+
+def reserve_top_niche_job(jid, owner, label, run, admin=False):
+    """Проверка и резервирование одного запроса в одной транзакции."""
+    now = time.time()
+    with _lock, _db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        limit, since = (None, 0) if admin else _top_niche_term(c, owner, now)
+        if limit == 0:
+            return None
+        active = c.execute("""SELECT id FROM jobs WHERE code_hash=? AND kind=? AND created_at>=?
+                              AND status='running' ORDER BY created_at DESC LIMIT 1""",
+                           (owner, TOP_NICHE_JOB, since)).fetchone()
+        if active:
+            return active["id"]
+        if limit is not None and _top_niche_used(c, owner, since) >= limit:
+            return None
+        c.execute("""INSERT INTO jobs(id,code_hash,url,created_at,status,kind,cost,run)
+                     VALUES(?,?,?,?,'running',?,0,?)""",
+                  (jid, owner, label, now, TOP_NICHE_JOB, json.dumps(run)))
+        return jid
 
 
 def log_job(jid, code_hash, url, kind="channel", cost=1, run=None):

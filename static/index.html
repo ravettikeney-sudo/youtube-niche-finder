@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/app.css?v=67">
+<link rel="stylesheet" href="/static/app.css?v=68">
 </head>
 <body>
 
@@ -87,6 +87,7 @@
           <button class="btn" id="goBtn">Найти нишу</button>
         </form>
         <div class="niche-actions">
+          <a class="btn quiet sm top-link" href="#top-niches" data-go="top">Топ-3 ниши сейчас</a>
           <a class="btn quiet sm" href="#demo" data-go="demo">Смотреть пример отчёта</a>
           <span id="searchCost" class="hint" title="Сколько анализов спишется">1 анализ</span>
         </div>
@@ -325,6 +326,29 @@
   </div>
 </section>
 
+<section id="v-top" class="view hidden" aria-labelledby="topHeading">
+  <div class="page-hero ph-blue top-hero"><div class="ph-text">
+    <button type="button" class="link-btn" data-go="analyze">← К анализу</button>
+    <span class="eyebrow">Англоязычные длинные видео · США</span>
+    <h1 id="topHeading">Топ-3 ниши сейчас</h1>
+    <p>Найдите до трёх ниш, где у новичков уже есть свежие взлёты и мало прямых конкурентов.</p>
+    <div class="top-actions">
+      <button class="btn" type="button" id="topGo">Подобрать ниши</button>
+      <span id="topQuota" class="hint" role="status">Один подбор расходует один запрос тарифа.</span>
+    </div>
+  </div></div>
+  <div class="progress hidden" id="topProgress" aria-live="polite">
+    <div class="msg"><span id="topMessage">Подбираю ниши…</span><span class="pct" id="topPercent">0%</span></div>
+    <div class="bar"><i id="topBar"></i></div>
+  </div>
+  <div class="err" id="topError" role="alert"></div>
+  <div class="sec hidden" id="topResult">
+    <div class="topic-head"><div><h2>Рекомендации</h2><p class="hint" id="topMeta"></p></div>
+      <button class="btn quiet sm" type="button" data-export>Скачать для чата</button></div>
+    <div id="topCards" class="top-cards"></div>
+  </div>
+</section>
+
 <section id="v-demo" class="view hidden">
   <div class="page-hero ph-blue">
     <div class="ph-text">
@@ -382,7 +406,7 @@
   <div class="sec">
     <div class="toolbar hidden" id="histFilters">
       <select class="field sm" id="histKey" aria-label="Фильтр по ключу"></select>
-      <select class="field sm" id="histKind" aria-label="Тип анализа"><option value="">Все типы</option><option value="channel">По каналу</option><option value="topic">По теме</option><option value="thumbs">Превью</option><option value="watch">Слежение</option><option value="teardown">Разбор ролика</option><option value="script">Сценарий</option><option value="thumbtest">Тест превью</option><option value="molecules">Сценарий на молекулы</option><option value="fresh">Идеи сейчас</option></select>
+      <select class="field sm" id="histKind" aria-label="Тип анализа"><option value="">Все типы</option><option value="channel">По каналу</option><option value="topic">По теме</option><option value="thumbs">Превью</option><option value="watch">Слежение</option><option value="teardown">Разбор ролика</option><option value="script">Сценарий</option><option value="thumbtest">Тест превью</option><option value="molecules">Сценарий на молекулы</option><option value="fresh">Идеи сейчас</option><option value="top_niches">Топ-3 ниши сейчас</option></select>
       <span class="hint" id="histCount" style="margin:0"></span>
     </div>
     <div class="toolbar"><button class="btn sm" id="cmpBtn" disabled>Сравнить выбранные</button><span class="hint" style="margin:0">Отметьте 2–3 отчёта по каналам, чтобы сравнить ниши бок о бок.</span></div>
@@ -910,7 +934,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/app.js?v=64"></script>
+<script src="/static/app.js?v=65"></script>
 <script src="/static/studio.js?v=1"></script>
 <script src="/static/scene.js?v=4" defer></script>
 </body>

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 import access
 import customer_profile
+import top_niches
 import topics
 import watchdiff
 import reportview
@@ -98,7 +99,8 @@ def me_info(a):
     return {"role": a["role"], "expires_at": a["expires_at"], "hint": a["hint"],
             "daily_limit": a.get("daily_limit"), "used_24h": a.get("used_24h", 0),
             "watch_limit": None if a["role"] == "admin" else MAX_WATCHES, "promo": a.get("source") == "promo",
-            "tg": bool(access.tg_link_get(a["hash"])), "profile": bool(a.get("profile"))}
+            "tg": bool(access.tg_link_get(a["hash"])), "profile": bool(a.get("profile")),
+            "top_niches": access.top_niche_quota(a["hash"], admin=a["role"] == "admin")}
 
 
 @app.get("/api/me")
@@ -135,15 +137,21 @@ def check_limit(a, cost):
                                  + ". Лимит восстанавливается постепенно, через 24 часа после каждого анализа.")
 
 
-def start_job(owner, kind, cost, label, fn, params=None, on_done=None, run=None, jid=None):
+def start_job(owner, kind, cost, label, fn, params=None, on_done=None, run=None, jid=None, *, top_admin=False):
     """Запускает задачу в фоне: анализ канала, поиск по теме или пересчёт отслеживаемой ниши.
     run — всё, чтобы перезапустить анализ, если сервер перезапустится (обновление) посреди работы.
     jid — продолжить уже записанный анализ (после перезапуска), без повторного списания."""
     resumed = jid is not None
     jid = jid or uuid.uuid4().hex[:12]
+    if not resumed and kind == access.TOP_NICHE_JOB:
+        reserved = access.reserve_top_niche_job(jid, owner, label, run, admin=top_admin)
+        if not reserved:
+            raise HTTPException(429, "Запросы «Топ-3 ниши» по вашему тарифу закончились или недоступны.")
+        if reserved != jid:
+            return reserved
     JOBS[jid] = {"status": "running", "progress": 0, "message": "Сервер обновлялся — продолжаю анализ…" if resumed else "В очереди…",
                  "result": None, "error": None, "owner": owner, "kind": kind}
-    if not resumed:
+    if not resumed and kind != access.TOP_NICHE_JOB:
         access.log_job(jid, owner, label, kind, cost, run)
 
     def prog(p, m):
@@ -163,6 +171,8 @@ def start_job(owner, kind, cost, label, fn, params=None, on_done=None, run=None,
                 t = res.get("type")
                 if t == "topic":
                     access.finish_job(jid, "done", res.get("best_score"), "Тема: " + res.get("topic", ""))
+                elif t == access.TOP_NICHE_JOB:
+                    access.finish_job(jid, "done", title="Топ-3 ниши сейчас")
                 elif t == "thumbs":
                     access.finish_job(jid, "done", None, "Превью: " + (res.get("channel") or {}).get("title", ""))
                 elif t == "teardown":
@@ -207,6 +217,8 @@ def runner_for(kind, run, owner):
         return thumbtest_runner(run)
     if kind == "fresh":
         return fresh_runner(run, owner)
+    if kind == access.TOP_NICHE_JOB:
+        return top_niches.run
     if kind == "molecules":
         return molecules_runner(run)
     if kind == "channel":
@@ -226,6 +238,8 @@ def resume_interrupted():
     """После перезапуска сервера: продолжить анализы, которые шли в этот момент (не дольше 2 попыток)."""
     access.fail_stale_jobs()
     for j in access.interrupted_jobs():
+        if j["id"] in JOBS:
+            continue
         run = json.loads(j["run"]) if j.get("run") else None
         fn = runner_for(j.get("kind"), run, j["code_hash"]) if run and (j.get("resumed") or 0) < 2 else None
         if not fn:
@@ -248,6 +262,8 @@ def notify_done(jid, kind, owner, res):
         site = bot.site_url()
         if res.get("type") == "topic":
             what = f"Поиск по теме «{res.get('topic', '')}»"
+        elif kind == access.TOP_NICHE_JOB:
+            what = f"Топ-3 ниши сейчас: найдено {len(res.get('recommendations', []))}."
         elif kind == "thumbs":
             what = f"Разбор превью «{(res.get('channel') or {}).get('title', '')}»"
         else:
@@ -344,6 +360,16 @@ def topic(r: TopicReq, x_key: Optional[str] = Header(None)):
     fn = lambda prog: topics.run_topic(r.topic, prog, lang=r.lang, same_lang=r.same_lang, exclude=r.exclude,
                                        max_age_days=r.max_age_days, region=r.region, video_format=r.video_format)
     return {"job_id": start_job(a["hash"], "topic", cost, "Тема: " + r.topic, fn, p, run=p)}
+
+
+@app.post("/api/top-niches")
+def recommend_top_niches(x_key: Optional[str] = Header(None)):
+    a = need(x_key)
+    if a.get("source") == "promo":
+        raise HTTPException(403, "Топ-3 ниши доступен по платной подписке.")
+    jid = start_job(a["hash"], access.TOP_NICHE_JOB, 0, "Топ-3 ниши сейчас", top_niches.run,
+                    run={"scan": "en_us_long"}, top_admin=a["role"] == "admin")
+    return {"job_id": jid}
 
 
 # ---------------------------------------------------------------- превью: что заходит
@@ -1157,7 +1183,8 @@ load_pay = paysettings.load_pay
 @app.get("/api/plans")
 def plans():
     d = load_pay()
-    return dict(d, features=FEATURES)
+    public_plans = [dict(p, top_niche_limit=access.top_niche_limit(p["days"])) for p in d["plans"]]
+    return dict(d, features=FEATURES, plans=public_plans)
 
 
 class Plan(BaseModel):
