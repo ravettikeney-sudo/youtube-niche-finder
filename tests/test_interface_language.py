@@ -47,6 +47,16 @@ class InterfaceLanguageTests(unittest.TestCase):
         self.assertIn('id="studioVideoFile" type="file"', self.homepage("en"))
         self.assertIn('Import a YouTube Studio report', self.homepage("en"))
 
+    def test_top_niche_cost_explains_empty_results_in_both_languages(self):
+        for lang, notice in (
+            ("ru", "На платном тарифе завершённый подбор расходует один запрос, даже если ни одна ниша не подошла."),
+            ("en", "On paid plans, a completed scan uses one request even if no niches qualify."),
+        ):
+            with self.subTest(lang=lang):
+                html = self.homepage(lang)
+                self.assertIn(f'<span id="topUsage">{notice}</span>', html)
+                self.assertIn('id="topGo" aria-describedby="topUsage"', html)
+
     def test_english_homepage_is_discoverable(self):
         locs = ElementTree.fromstring(seo.sitemap()).findall(".//{*}loc")
         self.assertIn(f"{seo.SITE}/en/", [node.text for node in locs])

@@ -36,6 +36,10 @@ test('a paying customer can open Top niches, run it once, and see evidence and t
         link.click();
         if (document.querySelector('#v-top').classList.contains('hidden')) { marker.content = 'wrong-view'; return; }
         const button = document.querySelector('#topGo');
+        const notice = document.getElementById(button.getAttribute('aria-describedby'));
+        if (!notice?.textContent.includes('даже если ни одна ниша не подошла') || !notice.getClientRects().length) {
+          marker.content = 'missing-cost-notice'; return;
+        }
         const observer = new MutationObserver(() => {
           if (!cards.textContent.includes('Что снять первым') || !quota.textContent.includes('0 из 1') || !button.disabled) return;
           marker.content = cards.querySelectorAll('a[href^="https://www.youtube.com/watch?v="]').length === 2 ? 'ok' : 'missing-evidence';

@@ -415,7 +415,7 @@ function updateTopQuota() {
   $('#topQuota').textContent = quota?.limit === null ? ui('Без лимита для администратора', 'Unlimited for the administrator')
     : quota?.limit === 0 ? ui('Доступно по платной подписке', 'Available with a paid plan')
     : quota ? ui(`Осталось за срок подписки: ${quota.remaining} из ${quota.limit}`, `Remaining for this plan: ${quota.remaining} of ${quota.limit}`)
-      : ui('Один подбор расходует один запрос тарифа.', 'Each completed scan uses one request from your plan.');
+      : '';
   $('#topGo').disabled = !$('#topProgress').classList.contains('hidden') || quota?.remaining === 0;
 }
 
