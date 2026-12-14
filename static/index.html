@@ -331,10 +331,11 @@
     <button type="button" class="link-btn" data-go="analyze">← К анализу</button>
     <span class="eyebrow">Англоязычные длинные видео · США</span>
     <h1 id="topHeading">Топ-3 ниши сейчас</h1>
-    <p>Найдите до трёх ниш, где у новичков уже есть свежие взлёты и мало прямых конкурентов.</p>
+    <p>Найдите до трёх ниш, где у новичков уже есть свежие взлёты и мало прямых конкурентов.<br>
+      <span id="topUsage">На платном тарифе завершённый подбор расходует один запрос, даже если ни одна ниша не подошла.</span></p>
     <div class="top-actions">
-      <button class="btn" type="button" id="topGo">Подобрать ниши</button>
-      <span id="topQuota" class="hint" role="status">Один подбор расходует один запрос тарифа.</span>
+      <button class="btn" type="button" id="topGo" aria-describedby="topUsage">Подобрать ниши</button>
+      <span id="topQuota" class="hint" role="status"></span>
     </div>
   </div></div>
   <div class="progress hidden" id="topProgress" aria-live="polite">
@@ -934,7 +935,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/app.js?v=65"></script>
+<script src="/static/app.js?v=66"></script>
 <script src="/static/studio.js?v=1"></script>
 <script src="/static/scene.js?v=4" defer></script>
 </body>
