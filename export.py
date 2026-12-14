@@ -436,9 +436,27 @@ def molecules_md(d):
     return "\n".join(L)
 
 
+def top_niches_md(d):
+    lines = ["# Топ-3 ниши сейчас", "",
+             f"Проверено направлений: {d['topics_checked']}. Углублённо: {d['topics_verified']}.",
+             "Англоязычные длинные ролики, США. Конкуренция оценивается по проверенной выборке.", ""]
+    if not d.get("recommendations"):
+        lines.append("Подтверждённых ниш в этой выборке нет.")
+    for row in d.get("recommendations", []):
+        lines += [f"## {row['name']}", "",
+                  f"Активных прямых конкурентов: {row['competitors']} из {row['channels_checked']} проверенных каналов.",
+                  f"Свежие взлёты у молодых каналов: {row['breakout_channels']}.",
+                  f"**Что снять первым.** {row['idea']}", ""]
+        for hit in row["hits"]:
+            lines.append(f"- {hit['title']} — {hit['channel']}, {hit['views']} просмотров, ×{hit['multiple']} к обычным "
+                         f"({hit['typical']} по {hit['peers']} сопоставимым роликам), {hit['published']}. {URL_VIDEO}{hit['id']}")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def build(d):
     kind = d.get("type")
-    md = (topic_md(d) if kind == "topic" else thumbs_md(d) if kind == "thumbs" else teardown_md(d) if kind == "teardown"
+    md = (top_niches_md(d) if kind == "top_niches" else topic_md(d) if kind == "topic" else thumbs_md(d) if kind == "thumbs" else teardown_md(d) if kind == "teardown"
           else molecules_md(d) if kind == "molecules"
           else script_md(d) if kind == "script" else thumbtest_md(d) if kind == "thumbtest" else fresh_md(d) if kind == "fresh" else niche_md(d))
     try:
@@ -458,6 +476,6 @@ def filename(d):
             else d.get("title") if kind == "molecules"
             else (d.get("video") or {}).get("title") if kind == "teardown" else d.get("source_title") if kind in ("script", "thumbtest", "fresh")
             else (d.get("competitor") or {}).get("title"))
-    pre = {"topic": "темы", "thumbs": "превью", "teardown": "разбор", "script": "сценарий", "thumbtest": "тест_превью", "fresh": "идеи_сейчас", "molecules": "сценарий_молекулы"}.get(kind, "ниша")
+    pre = {"top_niches": "топ_ниши", "topic": "темы", "thumbs": "превью", "teardown": "разбор", "script": "сценарий", "thumbtest": "тест_превью", "fresh": "идеи_сейчас", "molecules": "сценарий_молекулы"}.get(kind, "ниша")
     safe = re.sub(r"[^\w\-]+", "_", name or "отчёт", flags=re.U).strip("_")[:50]
     return f"{pre}_{safe}_{dt.date.today().isoformat()}.md"

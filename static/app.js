@@ -18,7 +18,7 @@ $$('[data-ui-lang]').forEach(link => link.addEventListener('click', () => {
   const id = studio ? null : S.job || S.pendingJob || new URLSearchParams(location.search).get('job');
   const target = new URL(link.getAttribute('href'), location.origin);
   target.search = /^[0-9a-f]{12}$/.test(id || '') ? '?job=' + id : '';
-  link.href = target.pathname + target.search + (studio ? '#studio' : S.screen === 'demo' ? '#demo' : '');
+  link.href = target.pathname + target.search + (studio ? '#studio' : S.screen === 'demo' ? '#demo' : S.screen === 'top' ? '#top-niches' : '');
 }));
 const KEY_SLOT = ADMIN_PAGE ? 'nf_admin_key' : 'nf_key';
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,7 +75,7 @@ function logout(msg) {
   store.set(KEY_SLOT, null); S.key = null; S.me = null;
   reportRuns.clear(); reportAddress(S.screen);
   Object.keys(reportControls).forEach(view => finishReport(view));
-  $$('#result, #topicResult, #thResult, #ttResult, #tdResult, #scResult, #frResult, #molResult').forEach(el => el.classList.add('hidden'));
+  $$('#result, #topicResult, #topResult, #thResult, #ttResult, #tdResult, #scResult, #frResult, #molResult').forEach(el => el.classList.add('hidden'));
   if (!ADMIN_PAGE) return enterGuest(msg);
   $('#app').classList.add('hidden'); $('#login').classList.remove('hidden');
   $('#loginErr').textContent = msg || ''; $('#keyInput').value = ''; $('#keyInput').focus()
@@ -237,7 +237,7 @@ function planCard(p, i, pay) {
   return `<article class="tariff${p.badge ? ' hot' : ''}" style="--i:${i}">${p.badge ? `<span class="tariff-badge">${esc(payLabel(p.badge))}</span>` : ''}
     <h3>${esc(payLabel(p.name))}</h3><div class="tariff-price">${money(p.price, pay.currency)}</div>
     <div class="tariff-sub">${duration}${perDay && p.days > 1 ? ` · ${money(perDay, pay.currency)} ${ui('в день', 'per day')}` : ''}</div>
-    <ul><li>${p.limit ? `<b>${p.limit}</b> ${ui('анализов в сутки', p.limit === 1 ? 'analysis per day' : 'analyses per day')}` : ui('<b>без лимита</b> анализов', '<b>Unlimited</b> analyses')}</li>${(pay.features || []).map(f => `<li>${esc(payLabel(f))}</li>`).join('')}<li>${ui("Срок идёт с первого входа", "Access starts at your first sign-in")}</li></ul>
+    <ul>${p.top_niche_limit ? `<li>${ui('Топ-3 ниши сейчас', 'Top 3 niches now')} · <b>${p.top_niche_limit}</b> ${ui('за срок подписки', 'per plan term')}</li>` : ''}<li>${p.limit ? `<b>${p.limit}</b> ${ui('анализов в сутки', p.limit === 1 ? 'analysis per day' : 'analyses per day')}` : ui('<b>без лимита</b> анализов', '<b>Unlimited</b> analyses')}</li>${(pay.features || []).map(f => `<li>${esc(payLabel(f))}</li>`).join('')}<li>${ui("Срок идёт с первого входа", "Access starts at your first sign-in")}</li></ul>
     ${p.link ? `<a class="btn buy-btn" href="${esc(p.link)}" target="_blank" rel="noopener">${ui("Купить", "Buy access")}</a>` : ui('<button class="btn quiet" disabled>Скоро</button>', '<button class="btn quiet" disabled>Coming soon</button>')}
   </article>`
 }
@@ -274,6 +274,7 @@ async function renderGatePlans() {
 function updateLimit(me) {
   if (me) S.me = Object.assign(S.me || {}, me);
   updateSearchCost();
+  updateTopQuota();
   const m = S.me, b = $('#limitBadge'), h = $('#limitHint');
   if (!m || m.role === 'admin' || !m.daily_limit) { b.classList.add('hidden'); h.textContent = ''; return }
   const left = Math.max(0, m.daily_limit - (m.used_24h || 0));
@@ -289,6 +290,7 @@ async function refreshMe() { try { updateLimit(await api('/api/me')) } catch {} 
 const reportRuns = new Map();
 const reportControls = {
   analyze: ['#progress', '#runErr', setProgress, '#goBtn'],
+  top: ['#topProgress', '#topError', topProgress],
   thumbs: ['#thProgress', '#thErr', thProgress, '#thGo'],
   video: ['#vdProgress', '#vdErr', vdProgress],
   fresh: ['#frProgress', '#frErr', frProgress],
@@ -303,7 +305,8 @@ function reportAddress(view) {
   else if (!S.pendingJob) url.searchParams.delete('job');
   if (studio) url.hash = 'studio';
   else if (view === 'demo') url.hash = 'demo';
-  else if (['#studio', '#demo'].includes(url.hash)) url.hash = '';
+  else if (view === 'top') url.hash = 'top-niches';
+  else if (['#studio', '#demo', '#top-niches'].includes(url.hash)) url.hash = '';
   if (url.href !== location.href) history.replaceState(null, '', url);
 }
 
@@ -312,6 +315,7 @@ function finishReport(view, error = '') {
   $(progress).classList.add('hidden');
   $(message).textContent = error;
   if (button) $(button).disabled = false;
+  if (view === 'top') updateTopQuota();
 }
 
 function displayReport(view) {
@@ -320,7 +324,7 @@ function displayReport(view) {
   if (!run?.result) return;
   const result = run.result;
   delete run.result;
-  const screens = { thumbs: 'thumbs', thumbtest: 'thumbs', teardown: 'video', script: 'video', fresh: 'fresh', molecules: 'mol' };
+  const screens = { top_niches: 'top', thumbs: 'thumbs', thumbtest: 'thumbs', teardown: 'video', script: 'video', fresh: 'fresh', molecules: 'mol' };
   const target = screens[result.type] || 'analyze';
   if (view !== target) {
     reportRuns.delete(view);
@@ -334,6 +338,7 @@ function displayReport(view) {
   else if (result.type === 'fresh') renderFresh(result);
   else if (result.type === 'molecules') renderMol(result);
   else if (result.type === 'topic') renderTopic(result);
+  else if (result.type === 'top_niches') renderTopNiches(result);
   else render(result);
 }
 
@@ -372,7 +377,10 @@ async function trackReport(view, idRequest) {
     refreshMe();
     await poll();
   } catch (error) {
-    if (isCurrent()) finishReport(view, error.message === 'auth' ? '' : error.message);
+    if (isCurrent()) {
+      finishReport(view, error.message === 'auth' ? '' : error.message);
+      if (view === 'top') refreshMe();
+    }
   }
 }
 
@@ -386,10 +394,11 @@ function show(v) {
   S.screen = v;
   reportAddress(v);
   $$('.view').forEach(x => x.classList.toggle('hidden', x.id !== 'v-' + v));
-  $$('nav.tabs button').forEach(b => b.dataset.go === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  $$('nav.tabs button').forEach(b => b.dataset.go === (v === 'top' ? 'analyze' : v) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (v === 'pricing') renderPricing();
   if (v === 'history') loadHistory();
   if (v === 'demo') loadDemo();
+  if (v === 'top') updateTopQuota();
   if (v === 'admin') loadAdmin();
   if (v === 'watch') { loadWatches(); loadRadars() }
   if (v === 'video' || v === 'fresh') loadScriptSources();
@@ -399,6 +408,58 @@ function show(v) {
   displayReport(v);
 }
 $$('[data-go]').forEach(b => b.onclick = e => { e.preventDefault(); show(b.dataset.go) });
+
+/* ---------- подбор ниш без исходной темы */
+function updateTopQuota() {
+  const quota = S.me?.top_niches;
+  $('#topQuota').textContent = quota?.limit === null ? ui('Без лимита для администратора', 'Unlimited for the administrator')
+    : quota?.limit === 0 ? ui('Доступно по платной подписке', 'Available with a paid plan')
+    : quota ? ui(`Осталось за срок подписки: ${quota.remaining} из ${quota.limit}`, `Remaining for this plan: ${quota.remaining} of ${quota.limit}`)
+      : ui('Один подбор расходует один запрос тарифа.', 'Each completed scan uses one request from your plan.');
+  $('#topGo').disabled = !$('#topProgress').classList.contains('hidden') || quota?.remaining === 0;
+}
+
+function topProgress(percent, message) {
+  $('#topProgress').classList.remove('hidden');
+  $('#topGo').disabled = true;
+  $('#topMessage').textContent = progressText(message, percent);
+  $('#topPercent').textContent = Math.round(percent) + '%';
+  $('#topBar').style.width = percent + '%';
+}
+
+$('#topGo').onclick = () => {
+  if (!S.key && !ADMIN_PAGE) return openGate(ui('Войдите по ключу платной подписки.', 'Sign in with a paid-plan access key.'));
+  if ($('#topGo').disabled) return;
+  $('#topResult').classList.add('hidden');
+  $('#topError').textContent = '';
+  topProgress(1, 'Отправляю запрос…');
+  submitReport('top', '/api/top-niches', {});
+};
+
+function renderTopNiches(data) {
+  const items = data.recommendations || [];
+  const extra = data.topics_unavailable ? ui(` · не хватило данных по ${data.topics_unavailable}`, ` · missing data for ${data.topics_unavailable}`) : '';
+  $('#topMeta').textContent = ui(`Просканировано направлений: ${data.topics_checked} · углублённо проверено: ${data.topics_verified}`,
+    `Areas scanned: ${data.topics_checked} · verified in depth: ${data.topics_verified}`) + extra;
+  $('#topResult').classList.remove('hidden');
+  if (!items.length) {
+    $('#topCards').innerHTML = `<div class="panel"><b>${ui('Подтверждённых ниш пока нет.', 'No niches met the criteria this time.')}</b>
+      <p class="hint">${ui('В этой выборке ни одна ниша не прошла обе проверки: мало прямых конкурентов и два свежих взлёта у разных новичков.',
+        'In this sample, no niche had both few direct competitors and two recent breakouts from distinct new channels.')}</p></div>`;
+    return;
+  }
+  $('#topCards').innerHTML = items.map((item, index) => `<article class="panel top-card">
+    <h3>${index + 1}. ${esc(ui(item.name, item.name_en))}</h3>
+    <p>${ui(`<b>Почему сейчас.</b> Свежие взлёты у молодых каналов: ${fmt(item.breakout_channels)}.`,
+      `<b>Why now.</b> Distinct young channels with recent breakouts: ${fmt(item.breakout_channels)}.`)}</p>
+    <p class="hint">${ui(`Прямых активных конкурентов в выборке: ${item.competitors}. Проверено каналов: ${item.channels_checked}.`,
+      `Active direct competitors in the sample: ${item.competitors}. Channels checked: ${item.channels_checked}.`)}</p>
+    <ol class="top-evidence">${item.hits.map(hit => `<li><a href="https://www.youtube.com/watch?v=${encodeURIComponent(hit.id)}" target="_blank" rel="noopener">${esc(hit.title)}</a>
+      <small class="hint">${esc(hit.channel)} · ${fmt(hit.subs)} ${ui('подп.', 'subscribers')} · ${esc(hit.published)} · ${fmt(hit.views)} ${ui('просм.', 'views')}
+      · ×${dec(hit.multiple)} ${ui('к обычным', 'over typical views')} (${fmt(hit.typical)}, ${hit.peers} ${ui('сопоставимых видео', 'comparable videos')})</small></li>`).join('')}</ol>
+    <p class="top-idea"><b>${ui('Что снять первым', 'What to film first')}</b><br>${esc(ui(item.idea, item.idea_en))}</p>
+  </article>`).join('');
+}
 
 /* ---------- анализ */
 S.mode = 'channel';
@@ -978,10 +1039,10 @@ function openKeyHistory(id) { S.histKey = id; S.histKind = ''; $('#histKind').va
 function histRows(rows, admin) {
   if (!rows.length) return `<tr><td><div class="empty">${ui("Здесь появятся ваши отчёты. Запустите первый анализ во вкладке «Анализ».", "Run your first analysis to see it here.")}</div></td></tr>`;
   const st = { done: '<span class="pill hi">готов</span>', error: '<span class="pill lo">ошибка</span>', running: '<span class="pill grey">идёт</span>' };
-  const kinds = { thumbs: '<span class="pill hi">превью</span>', topic: '<span class="pill blue">тема</span>', watch: '<span class="pill grey">слежение</span>', teardown: '<span class="pill blue">разбор</span>', script: '<span class="pill blue">сценарий</span>', thumbtest: '<span class="pill hi">тест превью</span>', molecules: '<span class="pill hi">сценарий</span>', fresh: '<span class="pill hi">идеи сейчас</span>' };
+  const kinds = { top_niches: '<span class="pill hi">' + ui('топ ниш', 'top niches') + '</span>', thumbs: '<span class="pill hi">превью</span>', topic: '<span class="pill blue">тема</span>', watch: '<span class="pill grey">слежение</span>', teardown: '<span class="pill blue">разбор</span>', script: '<span class="pill blue">сценарий</span>', thumbtest: '<span class="pill hi">тест превью</span>', molecules: '<span class="pill hi">сценарий</span>', fresh: '<span class="pill hi">идеи сейчас</span>' };
   return `<tr><th class="cb"></th><th>${ui("Конкурент или тема", "Competitor or topic")}</th><th>${ui("Когда", "Date")}</th>${admin ? ui('<th>Ключ</th>', "<th>Key</th>") : ''}<th>${ui("Статус", "Status")}</th><th class="r">Оценка</th></tr>` + rows.map(r => `<tr>
     <td class="cb">${r.status === 'done' && (r.kind || 'channel') === 'channel' ? `<input type="checkbox" class="cmp-cb" value="${esc(r.id)}" aria-label="Выбрать для сравнения">` : ''}</td>
-    <td class="name"><span class="k-ico k-${r.kind || 'channel'}">${{ channel: '◎', topic: '✦', thumbs: '▶', watch: '◉', teardown: '✂', script: '☰', thumbtest: '◧', molecules: '🧬', fresh: '💡' }[r.kind || 'channel'] || '◎'}</span>${r.status === 'done' ? `<a href="?job=${esc(r.id)}" data-job="${esc(r.id)}">${esc(r.title || r.url)}</a>` : esc(r.url)} ${kinds[r.kind] || ''}</td>
+    <td class="name"><span class="k-ico k-${r.kind || 'channel'}">${{ channel: '◎', topic: '✦', top_niches: '↗', thumbs: '▶', watch: '◉', teardown: '✂', script: '☰', thumbtest: '◧', molecules: '🧬', fresh: '💡' }[r.kind || 'channel'] || '◎'}</span>${r.status === 'done' ? `<a href="?job=${esc(r.id)}" data-job="${esc(r.id)}">${esc(r.title || r.url)}</a>` : esc(r.url)} ${kinds[r.kind] || ''}</td>
     <td>${dt(r.created_at)}</td>${admin ? `<td>${r.code_id ? `<a href="#" data-keyhist="${esc(r.code_id)}" title="Все анализы этого ключа">${esc(keyLabel(r))}</a>` : '<span class="pill blue">вы</span>'}</td>` : ''}<td>${st[r.status] || ''}</td>
     <td class="r">${r.overall != null ? `<span class="pill ${tone(r.overall)}">${r.overall}</span>` : '—'}</td></tr>`).join('')
 }
@@ -1882,6 +1943,7 @@ window.addEventListener('hashchange', openProfileFromHash);
   const key = urlKey || store.get(KEY_SLOT);
   if (location.hash === '#pricing' && !ADMIN_PAGE) history.replaceState(null, '', location.pathname + location.search);
   const openLanding = () => {
+    if (!ADMIN_PAGE && !job && S.startHash === '#top-niches') { show('top'); return }
     if (!ADMIN_PAGE && S.startHash === '#demo') { show('demo'); return }
     if (!ADMIN_PAGE && S.startHash === '#studio') { setVMode('studio'); show('video'); return }
     if (location.hash === '' && /pricing/.test(S.startHash || '')) show('pricing');
@@ -1890,7 +1952,7 @@ window.addEventListener('hashchange', openProfileFromHash);
   if (!key) { if (ADMIN_PAGE) return logout(); enterGuest(); openLanding(); return }
   try { await login(key, !urlKey) } catch (x) {
     if (x.message !== 'auth') { if (ADMIN_PAGE) logout(x.message); else { store.set(KEY_SLOT, null); S.key = null; enterGuest(urlKey ? 'Ключ из ссылки не подошёл или его срок истёк.' : 'Срок ключа истёк. Продлите доступ или введите новый ключ.') } }
-    if (!ADMIN_PAGE && ['#studio', '#demo'].includes(S.startHash)) openLanding();
+    if (!ADMIN_PAGE && ['#studio', '#demo', '#top-niches'].includes(S.startHash)) openLanding();
     return
   }
   openLanding();

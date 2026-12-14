@@ -24,3 +24,7 @@ jobs:
       - run: node --check static/app.js
       - run: node --check static/studio.js
       - run: node --test tests/*.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: top-niches-screenshots
+          path: test-screenshots/top-*.png

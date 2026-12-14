@@ -1513,3 +1513,18 @@ nav.tabs button.nav-mol[aria-current="page"]{outline:3px solid rgba(255,255,255,
 .studio-table th[scope=row]{min-width:180px;font-weight:500}
 .studio-table .link-btn{text-align:left;overflow-wrap:anywhere}
 .studio-canvas{height:230px;position:relative;margin-top:8px}
+
+/* Top niches */
+.niche-actions .top-link{color:var(--primary);border-color:var(--primary)}
+.top-hero .link-btn{display:block;margin-bottom:15px}
+.top-actions{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;margin-top:18px}
+#topProgress{margin-top:16px}
+#topResult .topic-head{margin-bottom:12px}
+.top-cards{display:grid;gap:14px}
+.top-card h3{margin:0 0 10px;font-size:clamp(18px,2.4vw,23px)}
+.top-card p{margin:8px 0}
+.top-card .top-evidence{margin:12px 0 14px;padding-left:22px}
+.top-evidence li+li{margin-top:10px}
+.top-evidence a{font-weight:600;text-underline-offset:3px;overflow-wrap:anywhere}
+.top-evidence small{display:block}
+.top-card .top-idea{background:var(--primary-soft);border-radius:var(--r-md);padding:10px 12px;margin-bottom:0}

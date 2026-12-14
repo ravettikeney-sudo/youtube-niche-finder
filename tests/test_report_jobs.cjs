@@ -24,10 +24,11 @@ function harness(api) {
     setTimeout: callback => { timers.push(callback); },
     setProgress: (percent, message) => progress.push(['analyze', percent, message]),
     thProgress: (percent, message) => progress.push(['thumbs', percent, message]),
-    vdProgress() {}, frProgress() {}, molProgress() {},
+    vdProgress() {}, frProgress() {}, molProgress() {}, topProgress() {}, updateTopQuota() {},
     doneNotice() {}, refreshMe() {}, loadScriptSources() {},
     render: result => rendered.push(result),
     renderThumbTest: result => rendered.push(result),
+    renderTopNiches: result => rendered.push(result),
   };
   vm.runInNewContext(tracker + '\nthis.controls = {trackReport, show};', context);
   return { ...context.controls, context, progress, timers, rendered, elements };
