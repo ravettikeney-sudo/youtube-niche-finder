@@ -43,10 +43,11 @@ YOU = re.compile(r"(?<![\w-])(ты|тебе|тебя|тобой|тво[йяёю�
                  r"you|your|yours|yourself|yourselves)(?![\w-])", re.I)
 STORY = re.compile(r"(однажды|представь|представьте|история|когда я|в (тот|этот) момент|лет назад|в \d{4} году|"
                    r"one day|imagine|story|when i|years ago|in \d{4}\b|on an? (\w+ )?(morning|night|day|evening)|just (bought|lost|found|got))", re.I)
-NUM = re.compile(r"\b\d[\d\s.,]*\b|\b(одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|двадцать|тридцать|сорок|пятьдесят|"
-                 r"сто|двести|триста|тысяч[аиу]?|миллион\w*|миллиард\w*|процент\w*|"
-                 r"two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|"
-                 r"eighty|ninety|dozen|half|hundred|thousand|million|billion|percent)\b", re.I)
+NUMBER_WORDS = (r"одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|двадцать|тридцать|сорок|пятьдесят|"
+                r"сто|двести|триста|тысяч[аиу]?|миллион\w*|миллиард\w*|процент\w*|"
+                r"two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|"
+                r"eighty|ninety|dozen|half|hundred|thousand|million|billion|percent")
+NUM = re.compile(rf"\b\d[\d\s.,]*\b|\b(?:{NUMBER_WORDS})\b", re.I)
 TOPIC_STOP = A.STOP | niche.GENERIC | {
     "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion", "percent",
     "тысяч", "миллион", "миллиард", "процент", "imagine", "look", "take", "watch", "использовать",
@@ -61,13 +62,12 @@ CHECK_DATE = re.compile(
     rf"\b(?:in|since|by|from|before|after)\s+(?:{SPOKEN_YEAR})\b|"
     r"\b(?:в|с|к|до|после)\s+(?:тысяча|две тысячи)(?:[ -]+[а-яё]+){0,5}\s+год(?:а|у|е)?\b", re.I)
 CHECK_QUANTITY = re.compile(
-    rf"[$€£₽]\s*\d|\b\d+(?:[.,]\d+)?\s*%|(?:{NUM.pattern})[\s-]+"
+    rf"[$€£₽]\s*\d|\b\d+(?:[.,]\d+)?\s*%|\b(?:\d{{1,12}}(?:[.,]\d{{1,6}})?|{NUMBER_WORDS}|"
+    r"четыреста|(?:пять|шесть|семь|восемь|девять)сот)\b[\s-]+"
     r"(?:people|residents|workers|spectators|deaths|injuries|meters?|miles?|kilometers?|"
     r"centimeters?|tons?|kilograms?|dollars?|euros?|pounds?|percent|"
     r"человек|людей|жител\w*|рабочих|погибших|метр\w*|километр\w*|сантиметр\w*|"
-    r"тонн\w*|килограмм\w*|доллар\w*|евро|рубл\w*|процент\w*)\b|"
-    r"\b(?:двести|триста|четыреста|(?:пять|шесть|семь|восемь|девять)сот)\s+"
-    r"(?:человек|людей|жителей|метров|километров|долларов|рублей)\b", re.I)
+    r"тонн\w*|килограмм\w*|доллар\w*|евро|рубл\w*|процент\w*)\b", re.I)
 ATTRIBUTION = r"\b(?:said|says|wrote|writes|stated|recalled|сказал[аи]?|написал[аи]?|заявил[аи]?|вспомнил[аи]?)\b"
 CHECK_QUOTE = re.compile(
     rf'{ATTRIBUTION}[\s,:—–-]+["«“]\s*\w|["»”][\s,.—–-]+(?:\w+\s+){{0,3}}{ATTRIBUTION}', re.I)
