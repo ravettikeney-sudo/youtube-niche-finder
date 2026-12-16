@@ -129,7 +129,31 @@ class ScenarioTests(unittest.TestCase):
         self.assertIsNone(result["score"])
         self.assertEqual(result["hits_ex"], [])
         self.assertEqual(result["est_duration"], round(result["words"] * 60 / result["wpm"]))
-        self.assertIn("Для оценки нужны хиты и провалы", export.molecules_md(result))
+        rendered = export.molecules_md(result)
+        self.assertIn("Для оценки нужны хиты и провалы", rendered)
+        self.assertIn("Дословные повторы во вступлении", rendered)
+        self.assertIn("Фраза 1 (0:00) повторяется во фразе 2", rendered)
+        legacy = {key: value for key, value in result.items() if key != "editorial"}
+        self.assertNotIn("Перед озвучкой", export.molecules_md(legacy))
+
+    def test_editorial_review_finds_spoken_facts_and_a_repeated_opening(self):
+        opening = "The empty station was meant to change everything."
+        lines = [
+            opening,
+            "In nineteen eighty-six, three thousand people were still waiting.",
+            "В две тысячи первом году там работало пятьсот человек.",
+            'The engineer said, “The doors never opened.”',
+            "Он сказал: «Мы всё ещё ждём».",
+            "Here are three things worth noticing.",
+            opening.upper(),
+        ]
+        sents = [{"n": i + 1, "t": i * 7, "text": text} for i, text in enumerate(lines)]
+        sents.append({"n": 8, "t": 62, "text": opening})
+        review = molecules.editorial_review(sents)
+        self.assertEqual([(item["line"], item["kinds"]) for item in review["claims"]],
+                         [(2, ["date", "quantity"]), (3, ["date", "quantity"]), (4, ["quote"]), (5, ["quote"])])
+        self.assertEqual([(item["first"]["line"], item["line"], item["at"]) for item in review["repetitions"]],
+                         [(1, 7, "0:42")])
 
     def test_duration_at_148_words_per_minute_is_preserved(self):
         sents = [{"text": "word " * 148}, {"text": "word " * 148}]

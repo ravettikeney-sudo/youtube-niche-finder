@@ -57,6 +57,22 @@ class EvidenceTests(unittest.TestCase):
         self.assertIs(checks[(1, 2)], True)
         self.assertIsNone(checks[(2, 1)])
 
+    def test_thumbnail_reports_small_secondary_words_when_ocr_is_available(self):
+        features = {"faces": 0, "face_pct": 0, "text_known": True, "words": 2, "contrast": 35,
+                    "bright": 60, "detail": 10, "_words": [{"w": "CASTLE", "h": 25}, {"w": "secret", "h": 12}]}
+        median = {"face_pct": 0, "contrast": 35, "detail": 10, "words": None}
+        shares = {"face": 0.5, "text": None}
+        with patch.object(thumbtest, "_hue", return_value=None):
+            checks, score = thumbtest.thumb_checks(features, None, [], median, shares, None)
+            unknown, _ = thumbtest.thumb_checks(dict(features, text_known=False), None, [], median, shares, None)
+            clear, clear_score = thumbtest.thumb_checks(
+                dict(features, _words=[{"w": "CASTLE", "h": 25}]), None, [], median, shares, None)
+        check = next(c for c in checks if c["label"] == "Мелкие слова на телефоне")
+        self.assertIn("secret", check["detail"])
+        self.assertIsNone(check["ok"])
+        self.assertEqual(score, clear_score)
+        self.assertFalse(any(c["label"] == check["label"] for c in unknown + clear))
+
     def test_search_deduplicates_and_keeps_measured_zero(self):
         seen = verify.unique_videos([{"id": "a", "view_count": None}, {"id": "b", "view_count": 0},
                                     {"id": "a", "view_count": 10000}, {"id": "a", "view_count": 10000}])

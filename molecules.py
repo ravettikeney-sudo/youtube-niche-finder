@@ -52,6 +52,25 @@ TOPIC_STOP = A.STOP | niche.GENERIC | {
     "тысяч", "миллион", "миллиард", "процент", "imagine", "look", "take", "watch", "использовать",
 }
 TOPIC_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+YEAR_NUMBER = r"(?:1\d{3}|20\d{2})"
+SPOKEN_YEAR = (r"(?:eighteen|nineteen|twenty)[ -](?:oh[ -]\w+|ten|eleven|twelve|\w+teen|"
+               r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)|two thousand")
+CHECK_DATE = re.compile(
+    rf"\b(?:in|since|by|from|around|before|after|during|в|с|к|до|после)\s+{YEAR_NUMBER}\b|"
+    rf"\b{YEAR_NUMBER}\s*(?:г\.|год(?:а|у|е)?\b)|"
+    rf"\b(?:in|since|by|from|before|after)\s+(?:{SPOKEN_YEAR})\b|"
+    r"\b(?:в|с|к|до|после)\s+(?:тысяча|две тысячи)(?:[ -]+[а-яё]+){0,5}\s+год(?:а|у|е)?\b", re.I)
+CHECK_QUANTITY = re.compile(
+    rf"[$€£₽]\s*\d|\b\d+(?:[.,]\d+)?\s*%|(?:{NUM.pattern})[\s-]+"
+    r"(?:people|residents|workers|spectators|deaths|injuries|meters?|miles?|kilometers?|"
+    r"centimeters?|tons?|kilograms?|dollars?|euros?|pounds?|percent|"
+    r"человек|людей|жител\w*|рабочих|погибших|метр\w*|километр\w*|сантиметр\w*|"
+    r"тонн\w*|килограмм\w*|доллар\w*|евро|рубл\w*|процент\w*)\b|"
+    r"\b(?:двести|триста|четыреста|(?:пять|шесть|семь|восемь|девять)сот)\s+"
+    r"(?:человек|людей|жителей|метров|километров|долларов|рублей)\b", re.I)
+ATTRIBUTION = r"\b(?:said|says|wrote|writes|stated|recalled|сказал[аи]?|написал[аи]?|заявил[аи]?|вспомнил[аи]?)\b"
+CHECK_QUOTE = re.compile(
+    rf'{ATTRIBUTION}[\s,:—–-]+["«“]\s*\w|["»”][\s,.—–-]+(?:\w+\s+){{0,3}}{ATTRIBUTION}', re.I)
 
 
 # ---------------------------------------------------------------- файл → текст
@@ -432,7 +451,8 @@ def run(text, channel_url, title="", report=None, prog=lambda p, m: None):
                       "own": len(hits_f) + len(flops_f), "score_metrics": len(matched), "language_checks": supported},
             "counts": {"hits": len(hits_f), "flops": len(flops_f), "comp": len(comp_f),
                        "asr": asr_n, "no_text": max(0, no_text)},
-            "script_head": [opening(items, 30, wpm)]}
+            "script_head": [opening(items, 30, wpm)],
+            "editorial": editorial_review(sents) if supported else None}
 
 
 def _topic_words(text):
@@ -537,8 +557,8 @@ def _event(t):
 
 
 def dead_zones(sents, dur, min_len=None):
+    """Отмечаем длинные интервалы без распознанных текстовых приёмов."""
     min_len = min_len or max(20, min(45, dur * 0.2))
-    """Куски сценария дольше min_len секунд без вопроса, крючка и цифры — тут зритель уходит."""
     out, start = [], None
     for i, s in enumerate(sents):
         ev = _event(s["text"])
@@ -563,6 +583,31 @@ def _mm(t):
     return f"{t // 60}:{t % 60:02d}"
 
 
+def editorial_review(sents):
+    """Места для ручной сверки перед озвучкой и дословные повторы во вступлении."""
+    claims, repetitions, seen = [], [], {}
+    checks = (("date", CHECK_DATE), ("quantity", CHECK_QUANTITY), ("quote", CHECK_QUOTE))
+    for sentence in sents:
+        text, time_start = sentence["text"], sentence["t"]
+        ref = {"line": sentence["n"], "at": _mm(time_start)}
+        matches = [(kind, match) for kind, pattern in checks if (match := pattern.search(text))]
+        if matches:
+            start = max(0, min(match.start() for _, match in matches) - 65)
+            excerpt = text[start:start + 235]
+            claims.append({**ref, "kinds": [kind for kind, _ in matches],
+                           "quote": ("…" if start else "") + excerpt + ("…" if start + 235 < len(text) else "")})
+
+        if time_start < 60:
+            words = re.findall(r"[^\W_]+", text.casefold())
+            if len(words) >= 6:
+                key = tuple(words)
+                if key in seen:
+                    repetitions.append({**ref, "first": seen[key], "quote": text[:240]})
+                elif time_start < 30:
+                    seen[key] = ref
+    return {"claims": claims, "repetitions": repetitions}
+
+
 def molecules(sents, me, H, C, dur, wpm, title):
     """Пофразовые замечания: где именно, какая фраза, что не так, как переделать."""
     out = []
@@ -570,11 +615,11 @@ def molecules(sents, me, H, C, dur, wpm, title):
     def add(level, where, quote, problem, fix):
         out.append({"level": level, "where": where, "quote": quote, "problem": problem, "fix": fix})
 
-    head = [s for s in sents if s["t"] < 30]
+    items = [(s["t"], s["text"]) for s in sents]
     first = sents[0]
     hits_g = H.get("greet")
-    if GREET.search(" ".join(s["text"] for s in sents if s["t"] < 15)) and not (hits_g is not None and hits_g >= 0.5):
-        g = next(s for s in sents if s["t"] < 15 and GREET.search(s["text"]))
+    g = next((s for s in sents if s["t"] < 15 and GREET.search(s["text"])), None) if me["greet"] else None
+    if g and not (hits_g is not None and hits_g >= 0.5):
         add("bad" if hits_g is not None else "warn", f"Фраза {g['n']} · {_mm(g['t'])}", g["text"],
             "Ролик начинается с приветствия — первые секунды уходят не на тему."
             + ((" Ни один из ваших хитов так не начинается." if hits_g == 0 else f" У ваших хитов так начинается только {round(100 * hits_g)}%.") if hits_g is not None else ""),
@@ -582,7 +627,7 @@ def molecules(sents, me, H, C, dur, wpm, title):
     hooky = max(H.get("q20") or 0, H.get("num30") or 0) if H.get("q20") is not None else None
     if not me["q20"] and not me["num30"] and not me["story"] and (hooky is None or hooky >= 0.5):
         add("warn", f"Фраза {first['n']} · 0:00", first["text"],
-            "В первые 20–30 секунд нет ни вопроса, ни цифры, ни истории — зрителю не за что зацепиться."
+            "В первые 30 секунд не распознан вопрос, число или вход через историю. Проверьте, есть ли другой повод слушать дальше."
             + (f" Ваши хиты так начинаются в {round(100 * hooky)}% случаев." if hooky is not None else ""),
             "Начните с вопроса («А что если…?»), с конкретной цифры или с момента из середины истории.")
     elif not me["q20"] and (H.get("q20") or 0) >= 0.5:
@@ -590,24 +635,24 @@ def molecules(sents, me, H, C, dur, wpm, title):
             f"Ваши хиты в {round(100 * H['q20'])}% случаев задают вопрос в первые 20 секунд, а сценарий — нет.",
             "Добавьте в первые 2–3 фразы вопрос, на который зритель захочет узнать ответ.")
     if me["promise_at"] is None:
-        add("warn", "Первые 30 секунд", " ".join(s["text"] for s in head)[:200],
-            "Нет обещания: зритель не знает, что получит, если досмотрит.",
-            "Добавьте фразу вроде «к концу ролика вы узнаете…» / «сейчас покажу…» в первые 20–30 секунд.")
+        add("warn", "Первые 30 секунд", opening(items, 30, wpm)[:200],
+            "Не распознано явное обещание в начале. Проверьте, понимает ли зритель, за чем пришёл.",
+            "Дайте конкретный вопрос, конфликт или результат. Например, покажите итог и объясните, как к нему пришли.")
     elif me["promise_at"] > 40 and (H.get("promise_at") is None or me["promise_at"] > (H["promise_at"] or 0) + 15):
         p = next(s for s in sents if s["t"] >= me["promise_at"] - 0.1)
         add("warn", f"Фраза {p['n']} · {_mm(p['t'])}", p["text"],
             f"Обещание звучит только на {_mm(me['promise_at'])}" + (f", а у ваших хитов — около {_mm(H['promise_at'])}." if H.get("promise_at") is not None else "."),
             "Перенесите эту фразу в первые 20 секунд.")
     if me["topic15"] is False and title:
-        add("warn", "Первые 15 секунд", " ".join(s["text"] for s in sents if s["t"] < 15)[:200],
-            "Тема из названия не звучит в первые 15 секунд — зритель пришёл за ней и не слышит её.",
-            "Назовите тему (ключевые слова из названия) в первой-второй фразе.")
+        add("warn", "Первые 15 секунд", opening(items, 15, wpm)[:200],
+            "В начале мало общих слов с названием. Обещание может звучать другими словами.",
+            "Сверьте первые фразы с названием. Если предмет ролика пока неясен, назовите его или покажите в первом кадре.")
     base_gap = max(20, min(45, dur * 0.2))
     gap = max(base_gap, H["max_gap"]) if H.get("max_gap") else base_gap * 1.3
     for z in dead_zones(sents, dur, gap):
         add("bad" if z["sec"] >= gap * 1.6 else "warn", f"Фразы {z['from_n']}–{z['to_n']} · {_mm(z['from_t'])}–{_mm(z['to_t'])}", z["quote"],
-            f"{z['sec']} {'секунда' if z['sec'] % 10 == 1 and z['sec'] % 100 != 11 else 'секунды' if 2 <= z['sec'] % 10 <= 4 and not 12 <= z['sec'] % 100 <= 14 else 'секунд'} подряд без вопроса, крючка и цифр — здесь удержание проседает.",
-            "Вставьте в середину куска крючок: «но самое странное…», «и тут оказалось…», вопрос к зрителю или конкретную цифру.")
+            f"{z['sec']} {'секунда' if z['sec'] % 10 == 1 and z['sec'] % 100 != 11 else 'секунды' if 2 <= z['sec'] % 10 <= 4 and not 12 <= z['sec'] % 100 <= 14 else 'секунд'} подряд без распознанного вопроса, перехода или цифры. Здесь стоит проверить, движется ли рассказ.",
+            "При необходимости уберите повтор или добавьте событие, пример либо вопрос, на который дальше будет ответ.")
     longs = [s for s in sents if len(s["text"].split()) >= 35]
     for s in longs[:4]:
         add("warn", f"Фраза {s['n']} · {_mm(s['t'])}", s["text"][:220] + ("…" if len(s["text"]) > 220 else ""),
@@ -623,15 +668,15 @@ def molecules(sents, me, H, C, dur, wpm, title):
             "Удалите эти слова — смысл не изменится, а фраза станет плотнее.")
     ctas = [s for s in sents if video.CTA.search(s["text"])]
     if ctas and ctas[0]["t"] < 30:
-        add("bad", f"Фраза {ctas[0]['n']} · {_mm(ctas[0]['t'])}", ctas[0]["text"],
-            "Просьба подписаться в первые 30 секунд — до того, как зритель получил пользу.",
-            "Перенесите призыв после первой сильной части (обычно 30–40% ролика).")
+        add("warn", f"Фраза {ctas[0]['n']} · {_mm(ctas[0]['t'])}", ctas[0]["text"],
+            "Призыв звучит в первые 30 секунд.",
+            "Если призыв перебивает вступление, перенесите его после первого ответа или сильного эпизода.")
     if len(ctas) >= 4:
         add("warn", "Весь сценарий", f"{len(ctas)} просьб подписаться / поставить лайк",
             "Слишком много призывов — раздражает и выглядит как просьба о помощи.", "Оставьте 1–2 призыва.")
     if me["outro_len"] and me["outro_len"] > 40:
         o = next((s for s in sents if video.OUTRO.search(s["text"]) and s["t"] > dur * 0.7), sents[-1])
-        add("warn", f"Фраза {o['n']} · {_mm(o['t'])}", o["text"], f"Прощание длится {me['outro_len']} сек — зрители уходят раньше, ролик теряет досмотр.",
+        add("warn", f"Фраза {o['n']} · {_mm(o['t'])}", o["text"], f"Прощание длится {me['outro_len']} сек по тексту. Проверьте, продолжается ли в этом месте история.",
             "Сократите концовку до 10–15 секунд или закончите сразу на сильной мысли.")
     if H.get("you_p100") is not None and me["you_p100"] < H["you_p100"] * 0.5 and H["you_p100"] >= 1.0:
         add("warn", "Весь сценарий", "обращений к зрителю почти нет",

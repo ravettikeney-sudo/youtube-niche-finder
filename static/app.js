@@ -2276,7 +2276,7 @@ $('#ttForm').onsubmit = async e => {
 };
 const ttTone = s => s >= 70 ? 'hi' : s >= 50 ? 'mid' : 'lo';
 function ttChecks(cs) {
-  return `<ul class="tt-checks">${cs.map(c => `<li class="${c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'neu'}"><b>${esc(c.label)}</b><span>${esc(c.detail)}</span></li>`).join('')}</ul>`
+  return `<ul class="tt-checks">${cs.map(c => `<li class="${c.ok === true ? 'ok' : c.ok === false ? 'bad' : 'neu'}"><b>${esc(ui(c.label, c.label_en || c.label))}</b><span>${esc(ui(c.detail, c.detail_en || c.detail))}</span></li>`).join('')}</ul>`
 }
 function ttMock(d) {
   const v = d.variants.find(x => x.n === S.ttV) || d.variants[0];
@@ -2612,6 +2612,37 @@ $('#molForm').onsubmit = async e => {
   submitReport('mol', '/api/molecules', { text, channel, title: $('#molTitle').value.trim(), source: $('#molSrc').value || null });
 };
 const mm = t => { t = Math.round(t || 0); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') };
+function renderEditorialReview(review) {
+  if (!review) return '';
+  const title = ui('Перед озвучкой', 'Before recording');
+  const labels = ui({ date: 'Дата', quantity: 'Число', quote: 'Цитата' },
+    { date: 'Date', quantity: 'Figure', quote: 'Quotation' });
+  const ref = item => ui('Фраза', 'Line') + ' ' + item.line + ' · ' + item.at;
+  const claims = review.claims.map(item => `<li><b>${esc(ref(item))} · ${esc(item.kinds.map(kind => labels[kind]).join(', '))}</b>
+    <blockquote class="td-quote">${esc(item.quote)}</blockquote></li>`).join('');
+  const repetitions = review.repetitions.map(item => `<li><b>${esc(ref(item.first))} → ${esc(ref(item))}</b>
+    <blockquote class="td-quote">${esc(item.quote)}</blockquote></li>`).join('');
+  return `<div class="sec" data-nav="${title}"><h2>${title}</h2>
+    <div class="panel">
+      ${repetitions ? `<h3 class="td-h4">${ui('Дословные повторы во вступлении', 'Repeated lines in the opening')}</h3>
+        <p class="hint">${ui('Проверьте, можно ли убрать второй повтор или заменить его новым событием.', 'See whether the second occurrence can be removed or replaced with a new development.')}</p>
+        <ul>${repetitions}</ul>` : ''}
+      <details ${review.claims.length <= 5 ? 'open' : ''}><summary><b>${ui('Фразы для сверки с источниками', 'Lines to verify against sources')} · ${review.claims.length}</b></summary>
+        <p class="hint">${ui('Сверьте дату события, число с единицей измерения и цитату с оригиналом. Сервис подсвечивает совпадения в тексте. Источники проверяет автор.',
+          'Check the event date, the figure and its unit, and the quotation against the original. The tool flags wording for the author to verify.')}</p>
+        ${claims ? `<ul>${claims}</ul>` : `<p class="hint">${ui('В тексте не распознаны такие формулировки. Имена и остальные утверждения проверьте отдельно.',
+          'No matching wording was detected. Check names and other claims separately.')}</p>`}
+      </details>
+      <h3 class="td-h4">${ui('Что проверить вручную', 'What to review manually')}</h3>
+      <ul>
+        <li>${ui('Назовите свою мысль о теме и подкрепите её примером. Сверьте первую сцену с обещанием названия и обложки.',
+          'Make your own point about the topic and illustrate it with an example. Check that the first scene delivers the title and thumbnail promise.')}</li>
+        <li>${ui('Послушайте голос и паузы. Сверьте смысл и эпоху ключевых кадров с текстом.',
+          'Listen to the voice and pauses. Check that key footage matches the narration and the time period.')}</li>
+      </ul>
+      <button type="button" class="btn quiet sm" id="molStudio">${ui('Открыть статистику удержания Studio', 'Open Studio retention analytics')}</button>
+    </div></div>`;
+}
 function renderMol(d) {
   const el = $('#molResult'); el.classList.remove('hidden');
   const hasScore = d.score != null;
@@ -2628,7 +2659,7 @@ function renderMol(d) {
   const quote = x => `<a class="ml-q" href="https://www.youtube.com/watch?v=${esc(x.id)}" target="_blank" rel="noopener"><img loading="lazy" src="${ytImg(x.id)}" alt=""><span><b>${esc(x.title || '')}</b><small>${esc(x.channel || '')}${x.x ? ' · ' + xr(x.x) + ' к обычным' : x.views ? ' · ' + fmt(x.views) + ' просм.' : ''}</small><em>«${esc(x.first30 || '')}»</em>${x.src === 'asr' ? '<small class="ml-asr">🎙 распознано по звуку — субтитров нет</small>' : ''}</span></a>`;
   const list = (arr, cls, empty) => arr.length ? `<ul class="ml-list ${cls}">${arr.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>` : `<p class="hint">${empty}</p>`;
   const ownComparison = d.counts.hits >= 2 && d.counts.flops >= 2;
-  const checks = [['Вопрос в первые 20 сек', d.me.q20], ['Цифра в первые 30 сек', d.me.num30], ['Тема названа в первые 15 сек', d.me.topic15]];
+  const checks = [['Вопрос в первые 20 сек', d.me.q20], ['Цифра в первые 30 сек', d.me.num30], [ui('Слова из названия в первые 15 сек', 'Title terms in the first 15 seconds'), d.me.topic15]];
   if (d.basis?.language_checks !== false) checks.push(['Без приветствия', !d.me.greet], ['Обещание до 0:40', d.me.promise_at != null && d.me.promise_at <= 40]);
   el.innerHTML = `<div class="sec brief-sec"><div class="brief mol-brief"><span class="brief-tag">🧬 Разбор сценария на молекулы</span>
       <div class="ml-top"><div class="ml-score ${tone}"><b>${hasScore ? d.score : '—'}</b><small>${hasScore ? 'из 100' : 'оценка'}</small></div><div><h2>${esc(d.title)}</h2>
@@ -2638,9 +2669,10 @@ function renderMol(d) {
         ${d.basis?.language_checks === false ? ui('<li>Пофразовые подсказки доступны для английского и русского сценария.</li>', "<li>Line-by-line suggestions are available for English and Russian scripts.</li>") : `<li><b>${bad ? `${bad} ${bad === 1 ? 'серьёзная проблема' : bad < 5 ? 'серьёзные проблемы' : 'серьёзных проблем'}, ${warn} замечаний.` : warn ? `Серьёзных проблем нет, ${warn} замечаний.` : 'Пофразовых замечаний нет.'}</b></li>`}
         ${d.good.length ? `<li><b>Что заходило у вас — есть и тут:</b> ${esc(d.good.map(g => g.text.split(':')[0].toLowerCase()).join('; '))}.</li>` : ''}
         ${d.risk.length ? `<li><b>Что тянуло вниз — повторяется:</b> ${esc(d.risk.map(g => g.text.split(':')[0].toLowerCase()).join('; '))}.</li>` : ''}
-        ${d.dead.length ? `<li><b>Мёртвые зоны:</b> ${d.dead.map(z => `${mm(z.from_t)}–${mm(z.to_t)} (${z.sec} сек)`).join(', ')} — без вопроса, крючка и цифр.</li>` : ''}
+        ${d.dead.length ? `<li><b>Участки для проверки:</b> ${d.dead.map(z => `${mm(z.from_t)}–${mm(z.to_t)} (${z.sec} сек)`).join(', ')} — без вопроса, крючка и цифр.</li>` : ''}
       </ul>
       <div class="dl-row"><button class="btn chat-dl sm" data-export>⬇ Скачать для чата</button><button class="btn sm" id="molAgain">${ui("Проверить другой вариант", "Review another draft")}</button></div></div></div>
+    ${renderEditorialReview(d.editorial)}
     <div class="sec" data-nav="Фразы"><h2>🧬 Фразы под замену</h2><p class="lead">Где именно, какая фраза, что с ней не так и как переделать. Сначала — участки, которые стоит проверить перед записью.</p>
       ${d.molecules.length ? `<div class="ml-mols">${d.molecules.map((m, i) => `<article class="ml-mol ${m.level}"><div class="ml-mh"><span class="ml-n">${i + 1}</span><span class="ml-where">${esc(m.where)}</span><span class="ml-lv">${m.level === 'bad' ? 'тянет вниз' : 'улучшить'}</span></div>
         <blockquote>«${esc(m.quote)}»</blockquote><p class="ml-pr">✕ ${esc(m.problem)}</p><p class="ml-fx">✓ ${esc(m.fix)}</p></article>`).join('')}</div>` : ui('<p class="hint">Пофразовых замечаний нет.</p>', "<p class=\"hint\">No line-by-line suggestions.</p>")}</div>
@@ -2652,12 +2684,14 @@ function renderMol(d) {
       ${d.flops_ex.length ? `<h4 class="td-h4">${ui("А так — ваши провалы", "How your underperformers open")}</h4><div class="ml-qs flop">${d.flops_ex.map(quote).join('')}</div>` : ''}</div>
     <div class="sec" data-nav="Таймлайн"><h2>📈 Крючки по таймлайну сценария</h2><div class="panel">
       <div class="ml-tl">${tl}</div><div class="ml-axis"><span>0:00</span><span>${mm(dur / 2)}</span><span>${mm(dur)}</span></div>
-      <div class="tl-leg"><span><i class="ml-dot q"></i> вопрос</span><span><i class="ml-dot hk"></i> крючок</span><span><i class="ml-dot nm"></i> цифра</span><span><i class="ml-dot pr"></i> обещание</span><span><i class="ml-dot cta"></i> призыв</span><span><i class="ml-dead-leg"></i> мёртвая зона</span></div></div></div>
+      <div class="tl-leg"><span><i class="ml-dot q"></i> вопрос</span><span><i class="ml-dot hk"></i> крючок</span><span><i class="ml-dot nm"></i> цифра</span><span><i class="ml-dot pr"></i> обещание</span><span><i class="ml-dot cta"></i> призыв</span><span><i class="ml-dead-leg"></i> участок для проверки</span></div></div></div>
     <div class="sec two" data-nav="У вас"><div><h2 class="h2">✅ Что заходило у вас — есть и тут</h2><div class="panel">${list(d.good, 'ok', ownComparison ? 'Нет подтверждённых совпадений с хитами.' : 'Для сравнения мало хитов и провалов с подходящим текстом.')}</div></div>
       <div><h2 class="h2">⚠️ Что тянуло вниз — повторяется</h2><div class="panel">${list(d.risk, 'bad', ownComparison ? 'Нет подтверждённых совпадений с провалами.' : 'Для сравнения мало хитов и провалов с подходящим текстом.')}</div></div></div>
     <div class="sec" data-nav="Топ по теме"><h2>🏆 Что делают топ-ролики на эту тему — а тут нет</h2><div class="panel">${list(d.comp_diff, 'bad', d.counts.comp < 2 ? 'Для сравнения мало роликов по теме с текстом на языке сценария.' : 'Не найдено подтверждённых отличий по этим признакам.')}</div></div>
     <div class="sec" data-nav="Цифры"><h2>🔬 Все молекулы в цифрах</h2>${tbl(d.rows)}</div>`;
   $('#molAgain').onclick = () => { el.classList.add('hidden'); $('#molForm').scrollIntoView({ behavior: 'smooth' }) };
+  const studioButton = $('#molStudio');
+  if (studioButton) studioButton.onclick = () => { setVMode('studio'); show('video'); };
   reportTop(el, null, null);
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }

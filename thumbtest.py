@@ -90,12 +90,24 @@ def thumb_checks(f, img, niche, nf_med, nf_share, avg_cols):
     else:
         lim = max(4, round(nf_med["words"]) + 2)
         add(f["words"] <= lim, "Сколько слов", f"У вас {f['words']} сл., у хитов обычно {round(nf_med['words'])}" + (" — сократите, превью читают за секунду." if f["words"] > lim else "."), 8)
-        # читаемость на телефоне: высота букв при ширине 168 px
-        hs = [w["h"] for w in f.get("_words") or []]
-        if hs:
-            mob = max(hs) * MOBILE_W / 320
-            add(mob >= MIN_MOBILE_TEXT, "Текст читается на телефоне",
-                f"Самые крупные буквы на телефоне — около {mob:.0f} px" + (" — читается." if mob >= MIN_MOBILE_TEXT else f", а нужно от {MIN_MOBILE_TEXT} px. Увеличьте шрифт."), 10)
+    # Размер собственной надписи можно оценить и без OCR по хитам ниши.
+    words = f.get("_words") if f["text_known"] else None
+    if words:
+        sizes = [(word["w"], word["h"] * MOBILE_W / 320) for word in words]
+        largest = max(size for _, size in sizes)
+        add(largest >= MIN_MOBILE_TEXT, "Размер главной надписи",
+            f"Самые крупные буквы при ширине превью {MOBILE_W} px — около {largest:.0f} px."
+            + (f" Проверьте размер от {MIN_MOBILE_TEXT} px." if largest < MIN_MOBILE_TEXT else ""),
+            10 if tshare is not None and f["words"] else 0)
+        small = list(dict.fromkeys(word for word, size in sizes if size < MIN_MOBILE_TEXT))
+        if largest >= MIN_MOBILE_TEXT and small:
+            examples = ", ".join(small[:5]) + ("…" if len(small) > 5 else "")
+            checks.append({"ok": None, "label": "Мелкие слова на телефоне",
+                           "detail": f"Распознанные слова ниже {MIN_MOBILE_TEXT} px: {examples}. "
+                                     "Увеличьте важное или уберите второстепенную подпись.",
+                           "label_en": "Small text on mobile",
+                           "detail_en": f"Recognized words below {MIN_MOBILE_TEXT} px: {examples}. "
+                                        "Enlarge essential words or remove the secondary line."})
 
     # выделяется ли среди хитов: цвет и яркость против средней картинки выдачи
     me_col = _hue(img)

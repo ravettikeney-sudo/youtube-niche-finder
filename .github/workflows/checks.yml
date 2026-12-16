@@ -28,3 +28,7 @@ jobs:
         with:
           name: top-niches-screenshots
           path: test-screenshots/top-*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: script-review-screenshots
+          path: test-screenshots/review-*.png
