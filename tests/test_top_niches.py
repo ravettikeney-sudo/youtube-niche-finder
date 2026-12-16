@@ -63,6 +63,19 @@ class TopNicheQuotaTests(unittest.TestCase):
         self.code("new-paid-key", 30)
         self.assertEqual(access.top_niche_quota("new-paid-key")["remaining"], 9)
 
+    def test_lifetime_member_can_start_again_without_admin_privileges(self):
+        self.code("lifetime", access.UNLIMITED)
+        self.assertEqual(access.top_niche_quota("lifetime"), {"limit": None, "remaining": None})
+        self.assertEqual(self.reserve("lifetime", "first"), "first")
+        self.assertEqual(self.reserve("lifetime", "duplicate"), "first")
+        access.finish_job("first", "done")
+        self.assertEqual(self.reserve("lifetime", "second"), "second")
+        self.assertEqual(access.usage("lifetime"), 0)
+
+        access.revoke_hash("lifetime")
+        self.assertEqual(access.top_niche_quota("lifetime"), {"limit": 0, "remaining": 0})
+        self.assertIsNone(self.reserve("lifetime", "revoked"))
+
     def test_promo_and_expired_keys_have_no_allowance(self):
         self.code("promo", 1, "promo")
         self.code("expired", 1)

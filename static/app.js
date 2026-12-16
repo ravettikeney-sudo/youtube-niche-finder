@@ -412,8 +412,8 @@ $$('[data-go]').forEach(b => b.onclick = e => { e.preventDefault(); show(b.datas
 /* ---------- подбор ниш без исходной темы */
 function updateTopQuota() {
   const quota = S.me?.top_niches;
-  $('#topQuota').textContent = quota?.limit === null ? ui('Без лимита для администратора', 'Unlimited for the administrator')
-    : quota?.limit === 0 ? ui('Доступно по платной подписке', 'Available with a paid plan')
+  $('#topQuota').textContent = quota?.limit === null ? ui('Подбор без лимита', 'Unlimited scans')
+    : quota?.limit === 0 ? ui('Подбор недоступен для этого ключа', 'Scans are unavailable with this access key')
     : quota ? ui(`Осталось за срок подписки: ${quota.remaining} из ${quota.limit}`, `Remaining for this plan: ${quota.remaining} of ${quota.limit}`)
       : ui('Один подбор расходует один запрос тарифа.', 'Each completed scan uses one request from your plan.');
   $('#topGo').disabled = !$('#topProgress').classList.contains('hidden') || quota?.remaining === 0;
@@ -428,7 +428,7 @@ function topProgress(percent, message) {
 }
 
 $('#topGo').onclick = () => {
-  if (!S.key && !ADMIN_PAGE) return openGate(ui('Войдите по ключу платной подписки.', 'Sign in with a paid-plan access key.'));
+  if (!S.key && !ADMIN_PAGE) return openGate(ui('Войдите по ключу доступа.', 'Sign in with your access key.'));
   if ($('#topGo').disabled) return;
   $('#topResult').classList.add('hidden');
   $('#topError').textContent = '';
@@ -483,6 +483,10 @@ function setMode(m) {
   }
   $('#lang').options[0].textContent = t ? ui('По запросу (авто)', 'Match search query (auto)')
     : ui('Как у конкурента (авто)', 'Match competitor (auto)');
+  $('#regionHint').textContent = t
+    ? ui('Страна влияет на выдачу YouTube. Выберите язык ниши и введите запрос на этом языке.',
+      'Country changes the YouTube search locale. Choose a niche language and enter a query in that language.')
+    : ui('Страна влияет на выдачу YouTube. Тему задаёт канал. Для поиска без канала выберите «По теме».', 'Country changes the YouTube search locale. The channel sets the topic. Use “By topic” to search without a channel.');
   S.deepFormat = null;
   updateSearchCost();
   $('#heroTitle').innerHTML = t
