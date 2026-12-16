@@ -531,9 +531,11 @@ def _top_niche_term(c, owner, now):
     row = c.execute("SELECT days, activated_at, revoked, source FROM codes WHERE hash=?", (owner,)).fetchone()
     if not row or row["revoked"] or row["source"] == "promo" or row["activated_at"] is None:
         return 0, now
-    expires = _exp(row["activated_at"], row["days"])
-    limit = top_niche_limit(row["days"]) if expires and now <= expires else 0
-    return limit, row["activated_at"]
+    since = row["activated_at"]
+    expires = _exp(since, row["days"])
+    if expires is None:  # Обычный бессрочный ключ, без прав администратора.
+        return None, since
+    return (top_niche_limit(row["days"]) if now <= expires else 0), since
 
 
 def _top_niche_used(c, owner, since):
@@ -547,7 +549,10 @@ def top_niche_quota(owner, admin=False):
         return {"limit": None, "remaining": None}
     with _lock, _db() as c:
         limit, since = _top_niche_term(c, owner, time.time())
-        return {"limit": limit, "remaining": max(0, limit - _top_niche_used(c, owner, since)) if limit else 0}
+        if limit is None:
+            return {"limit": None, "remaining": None}
+        remaining = max(0, limit - _top_niche_used(c, owner, since)) if limit else 0
+        return {"limit": limit, "remaining": remaining}
 
 
 def reserve_top_niche_job(jid, owner, label, run, admin=False):

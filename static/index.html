@@ -137,14 +137,14 @@
             <option value="de">Немецкий</option><option value="fr">Французский</option><option value="tr">Турецкий</option>
           </select><div class="hint">Поменяйте, если язык определился неверно</div></div>
         <div id="regionOption"><label class="lbl" for="region">Страна поиска</label>
-          <select class="field" id="region">
+          <select class="field" id="region" aria-describedby="regionHint">
             <option value="auto">По языку ниши (авто)</option><option value="RU">Россия</option><option value="US">США</option>
             <option value="GB">Великобритания</option><option value="CA">Канада</option><option value="AU">Австралия</option><option value="IN">Индия</option>
             <option value="UA">Украина</option><option value="KZ">Казахстан</option><option value="BY">Беларусь</option>
             <option value="ES">Испания</option><option value="MX">Мексика</option><option value="AR">Аргентина</option><option value="CO">Колумбия</option>
             <option value="BR">Бразилия</option><option value="PT">Португалия</option><option value="DE">Германия</option>
             <option value="FR">Франция</option><option value="IT">Италия</option><option value="TR">Турция</option>
-          </select><div class="hint">Выдача YouTube — как у зрителей этой страны</div></div>
+          </select><div class="hint" id="regionHint">Страна влияет на выдачу YouTube. Тему задаёт канал. Для поиска без канала выберите «По теме».</div></div>
         <div class="checks">
           <label><input type="checkbox" id="sameLang" checked> Только каналы на языке ниши</label>
           <label><input type="checkbox" id="strict" checked> Строгая точность ниши</label>
@@ -934,7 +934,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="/static/vendor/chart.umd.js"></script>
-<script src="/static/app.js?v=65"></script>
+<script src="/static/app.js?v=66"></script>
 <script src="/static/studio.js?v=1"></script>
 <script src="/static/scene.js?v=4" defer></script>
 </body>

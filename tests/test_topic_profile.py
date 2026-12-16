@@ -5,8 +5,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yt_dlp
+
 import access
+import analyzer
 import customer_profile as profile
+import niche
 import topics
 
 
@@ -78,6 +82,18 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(profile.claim(profile.claim_link(code_hash), 43))
         owner = profile.authenticate(profile.redeem(profile.login_link(42)))
         self.assertEqual(profile.owners(owner), (code_hash,))
+
+
+class SearchCountryTests(unittest.TestCase):
+    def test_regional_search_uses_country_and_language_in_youtube_context(self):
+        for lang, country in (("en", "GB"), ("es", "MX")):
+            with self.subTest(lang=lang, country=country):
+                options = analyzer._opts(lang=niche.ylang_for(lang, country))
+                with yt_dlp.YoutubeDL(options) as downloader:
+                    for extractor in ("YoutubeSearchURL", "YoutubeTab"):
+                        context = downloader.get_info_extractor(extractor)._extract_context()
+                        self.assertEqual(context["client"]["gl"], country)
+                        self.assertEqual(context["client"]["hl"], lang)
 
 
 class TopicRankingTests(unittest.TestCase):
