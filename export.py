@@ -414,14 +414,37 @@ def molecules_md(d):
     score_metrics = (d.get("basis") or {}).get("score_metrics")
     score_note = f" (совпадение с признаками ваших хитов по {score_metrics} показателям)" if score_metrics else ""
     L = [f"# Разбор сценария на молекулы: {d.get('title')}\n",
-         INTRO.format(date=d.get("generated_at", ""), ask="Перепиши мой сценарий с учётом всех замечаний ниже. Сохрани смысл и мой стиль, исправь хук, мёртвые зоны и фразы под замену."),
+         INTRO.format(date=d.get("generated_at", ""), ask="Перепиши мой сценарий с учётом всех замечаний ниже. Сохрани смысл и мой стиль. Исправь хук, повторы и слабые фразы. Сохрани факты и цитаты до сверки с источниками."),
          f"- Канал: {(d.get('channel') or {}).get('title')}",
          f"- Оценка: {score} из 100{score_note}" if score is not None else "- Для оценки нужны хиты и провалы, которые заметно различаются по нескольким признакам.",
          f"- Фраз: {d.get('sentences')}, слов: {d.get('words')}, выйдет ~{d.get('est_duration')} сек при {d.get('wpm')} слов/мин",
          f"- Сравнено: {d['counts']['hits']} ваших хитов, {d['counts']['flops']} провалов, {d['counts']['comp']} топ-роликов по теме"
          + (f"; у {d['counts']['asr']} не было субтитров — речь распознана по звуку (первые 4 минуты)" if d['counts'].get('asr') else "")
          + (f"; {d['counts']['no_text']} пропущено без текста на языке сценария" if d['counts'].get('no_text') else ""), "",
-         "## Фразы под замену", ""]
+         ]
+    review = d.get("editorial")
+    if review is not None:
+        L += ["## Перед озвучкой", ""]
+        if review["repetitions"]:
+            L += ["### Дословные повторы во вступлении", ""]
+            for item in review["repetitions"]:
+                first = item["first"]
+                L += [f"- Фраза {first['line']} ({first['at']}) повторяется во фразе {item['line']} ({item['at']}). "
+                      f"Проверьте, нужен ли повтор: «{item['quote']}»"]
+            L.append("")
+        L += ["### Фразы для сверки с источниками", "",
+              "Сверьте даты, единицы измерения и авторство цитат по первоисточникам.", ""]
+        names = {"date": "дата", "quantity": "число", "quote": "цитата"}
+        for item in review["claims"]:
+            kinds = ", ".join(names[kind] for kind in item["kinds"])
+            L.append(f"- Фраза {item['line']} ({item['at']}) · {kinds}: «{item['quote']}»")
+        if not review["claims"]:
+            L.append("- По формулировкам текста подходящие места не найдены. Проверьте имена и остальные утверждения вручную.")
+        L += ["", "### Что проверить вручную", "",
+              "- Есть ли своя мысль о теме и конкретный пример в её поддержку.",
+              "- Совпадает ли первая сцена с обещанием названия и обложки.",
+              "- Подходят ли голос и паузы по тону, совпадает ли эпоха кадров с рассказом.", ""]
+    L += ["## Фразы под замену", ""]
     for i, m in enumerate(d.get("molecules") or [], 1):
         L += [f"{i}. **{m['where']}** ({'тянет вниз' if m['level'] == 'bad' else 'улучшить'})", f"   > {m['quote']}",
               f"   - Проблема: {m['problem']}", f"   - Как исправить: {m['fix']}"]
